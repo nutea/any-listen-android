@@ -11,6 +11,7 @@ import io.github.nutea.anylisten.core.model.AssetCompleteness
 import io.github.nutea.anylisten.core.model.LrcParser
 import io.github.nutea.anylisten.core.model.Lyrics
 import io.github.nutea.anylisten.core.model.OfflineCatalogEntry
+import io.github.nutea.anylisten.core.model.ProtocolConstants
 import io.github.nutea.anylisten.core.model.SidecarState
 import io.github.nutea.anylisten.core.model.Track
 import kotlinx.coroutines.*
@@ -98,6 +99,7 @@ class OfflineAssets(
                     part = file(track.cacheKey, ".stream.part"),
                     meta = file(track.cacheKey, ".stream.ranges"),
                     complete = file(track.cacheKey, ".audio"),
+                    requireVerifiedRanges = ProtocolConstants.P_STATIC_PREFIX in url,
                 )
             }
             assembler.opened(position, openedLength)

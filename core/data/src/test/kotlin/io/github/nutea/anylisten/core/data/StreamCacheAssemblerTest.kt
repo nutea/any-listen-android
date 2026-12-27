@@ -12,6 +12,23 @@ import java.io.File
 class StreamCacheAssemblerTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun unverifiedTailCannotCompleteNewPlaybackButVerifiedRangesSurviveRestart() {
+        val files = files()
+        files.part.writeText("abcdabcd")
+        files.meta.writeText("expected=8\n4-8\n")
+        fun open() = StreamCacheAssembler(files.part, files.meta, files.complete, requireVerifiedRanges = true)
+        val first = open()
+        first.opened(0, 8)
+        first.write(0, "abcd".toByteArray(), 0, 4)
+        assertFalse(first.finish(endOfInput = false))
+
+        val resumed = open()
+        resumed.opened(4, 4)
+        resumed.write(4, "efgh".toByteArray(), 0, 4)
+        assertTrue(resumed.finish(endOfInput = true))
+        assertArrayEquals("abcdefgh".toByteArray(), files.complete.readBytes())
+    }
+
     @Test fun prematureEofDoesNotShrinkKnownResourceLength() {
         val files = files()
         val assembler = StreamCacheAssembler(files.part, files.meta, files.complete)

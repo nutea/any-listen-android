@@ -22,6 +22,7 @@ internal class StreamCacheAssembler(
     private val part: File,
     private val meta: File,
     private val complete: File,
+    private val requireVerifiedRanges: Boolean = false,
 ) {
     private var expected = -1L
     private var spans = mutableListOf<Span>()
@@ -115,6 +116,7 @@ internal class StreamCacheAssembler(
 
     private fun persistMeta() {
         val body = buildString {
+            append(RANGE_FORMAT)
             append("expected=").append(expected).append('\n')
             spans.forEach { append(it.start).append('-').append(it.end).append('\n') }
         }
@@ -129,6 +131,9 @@ internal class StreamCacheAssembler(
     private fun loadMeta() {
         val raw = meta.takeIf { it.isFile }?.readText().orEmpty()
         if (raw.isBlank()) return
+        // Older p_static seeks may have stored the beginning of a file at later offsets.
+        // Count only newly read bytes towards completion, leaving completed files untouched.
+        if (requireVerifiedRanges && !raw.startsWith(RANGE_FORMAT)) return
         raw.lineSequence().forEach { line ->
             val trimmed = line.trim()
             when {
@@ -147,6 +152,8 @@ internal class StreamCacheAssembler(
     private data class Span(val start: Long, val end: Long)
 
     private companion object {
+        const val RANGE_FORMAT = "version=2\n"
+
         fun merge(spans: List<Span>): List<Span> {
             if (spans.isEmpty()) return emptyList()
             val sorted = spans.sortedWith(compareBy<Span> { it.start }.thenBy { it.end })

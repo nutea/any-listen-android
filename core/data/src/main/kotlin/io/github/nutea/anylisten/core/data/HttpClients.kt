@@ -64,6 +64,7 @@ class HttpClients private constructor(
                 .build()
             val media = api.newBuilder()
                 .dispatcher(Dispatcher())
+                .addInterceptor(MediaRangeInterceptor)
                 // A streaming response stays open for the length of the song, so there is no
                 // whole-call deadline; the read timeout still catches a dead link.
                 .callTimeout(Duration.ZERO)
