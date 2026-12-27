@@ -350,3 +350,13 @@ DownloadRecoveryTest 与 OfflineAssetsTest 共 9 项通过，设置页回归 1 �
 - 360dp／130% 字体／深色模式额外 8 项通过，覆盖详情菜单交互 3 项、播放工具入口、风格切换、音波菜单、歌单范围结果与编码导航 2 项；测试后恢复默认密度、字体、主题及网络。
 - releaseRuntimeClasspath 许可清单重新生成并核对，仍为 113 项；私有文件跟踪检查及探针语法检查通过。检视结果见 REVIEW_0.1.4-beta.5.md，未发现阻止发布的问题。
 - 测试使用本地夹具，期间关闭模拟器网络；未修改真实服务器数据，未进行实体手机验收。公开 APK 使用标签 CI 签名，不分发本地 Release 签名包。
+
+## 2026-10-02：切歌后封面二次闪烁
+
+- 实际 `PlayerContent` 本地像素复现连续两次失败：封面已显示后，来源地址补全使 `key(cover)` 销毁图片状态，图片节点消失。移除地址键后复现通过。另复现并修复经典背景单独按地址取色时的默认色回退；五种风格现在共用已解析图片状态，背景按图片内容键取色。
+- 扩大回归还发现原有刷新用例的请求次数偶发为 3（预期 2），图片请求本身仍稳定；修订流切换沿用上个地址的修订值，可取消重启新地址加载。只将修订订阅按地址隔离，已显示图片状态继续保留；原有两项刷新用例和最终完整回归均通过。
+- 新增 ArtworkContinuityUiTest 7 项：四种暗色风格实际切歌后再补全同内容地址；共用封面延迟解析、真实换图及无封面；经典取色稳定；旧地址迟到不能覆盖新歌。保留 ArtworkRefreshUiTest 2 项，继续检验内容变化、相同内容、无关通知和请求次数。
+- 最终 API 36 ARM64 模拟器回归共 35 项，34 项通过、0 失败、1 项可选音波录屏按默认参数跳过。覆盖上述 9 项，以及 PlayerStyleTest 4、AudioWaveStyleTest 4（另 1 项跳过）、PlayerDetailsUiTest 3、PlaybackToolsUiTest 4、BufferingUiTest 2、CatalogFeatureTest 4、LibraryNavigationTest 4。
+- ArtworkStoreTest 7、CacheRevalidatorTest 4、OfflineAssetsTest 21，共 32 项单元测试通过，0 失败、0 跳过。恢复本机缺失的 Robolectric 运行依赖后执行；初次缺依赖导致的失败发生于测试初始化，并非业务断言。
+- 最终 Debug／AndroidTest 构建及 Debug Lint 通过；`git diff --check` 通过。调试预览 APK 签名校验通过，包名 io.github.nutea.anylisten.debug，版本仍为 0.1.4-beta.5-debug／code 15；SHA-256：`99fea9d4ab956ab7594dd3b0a05b3de53c4cb6957891e17b6ed5e7bd59667c29`。本轮没有发布新标签。
+- 审查范围及原因见 ARTWORK_CONTINUITY_2026-10-02.md。使用代码生成封面和本地夹具，测试期间关闭模拟器网络；未进行真实服务器或实体手机完整播放验收。测试后恢复网络并停止调试应用。

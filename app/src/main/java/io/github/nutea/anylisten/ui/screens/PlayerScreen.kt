@@ -125,8 +125,9 @@ fun PlayerContent(
     val mode = PlaybackMode.from(state.repeat, state.shuffled)
     val cover = artwork(track)
     val immersive = style.isDarkPlayer
-    val accent = if (!immersive) rememberCoverAccent(cover, io.github.nutea.anylisten.ui.theme.LocalDarkTheme.current) else Color.Transparent
-    val image = if (immersive) key(cover) { rememberArtwork(cover) } else null
+    // Retain the resolved image across metadata/source URL updates. A URL is not image identity.
+    val image = rememberArtwork(cover)
+    val accent = if (!immersive) rememberCoverAccent(image, io.github.nutea.anylisten.ui.theme.LocalDarkTheme.current) else Color.Transparent
     var artworkFailed by remember(image) { mutableStateOf(false) }
     val palette = if (immersive) rememberPlayerPalette(image) else PlayerPalette.Fallback
     val colors = if (immersive) darkColorScheme(
@@ -170,7 +171,7 @@ fun PlayerContent(
                     Column(Modifier.fillMaxSize().testTag("cover_page")) {
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             val edge = minOf(maxWidth, maxHeight * .88f, 360.dp)
-                            if (!immersive) Artwork(cover, Modifier.size(edge), seed = track.album.ifBlank { track.title }, radius = 20.dp)
+                            if (!immersive) ArtworkImage(image, Modifier.size(edge), radius = 20.dp)
                             else if (style.hasWave) AudioWaveArtwork(image, style, palette,
                                 active = motion && state.isPlaying && !state.isBuffering && pager.currentPage == 0,
                                 modifier = Modifier.size(minOf(maxWidth, maxHeight, 420.dp)))

@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import io.github.nutea.anylisten.core.playback.ContainerHolder
@@ -47,6 +48,11 @@ import java.util.concurrent.ConcurrentHashMap
 @Composable
 internal fun Artwork(url: String?, modifier: Modifier = Modifier, seed: String = "", radius: Dp = 8.dp, playlist: Boolean = false) {
     val storedImage = rememberArtwork(url)
+    ArtworkImage(storedImage, modifier, radius, playlist)
+}
+
+@Composable
+internal fun ArtworkImage(storedImage: Any?, modifier: Modifier = Modifier, radius: Dp = 8.dp, playlist: Boolean = false) {
     Box(modifier.aspectRatio(1f).clip(RoundedCornerShape(radius)), contentAlignment = Alignment.Center) {
         Image(painterResource(if (playlist) R.drawable.cover_default_playlist else R.drawable.cover_default_track),
             contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -60,7 +66,9 @@ internal fun rememberArtwork(url: String?, store: io.github.nutea.anylisten.core
     val context = LocalContext.current
     val application = context.applicationContext as ContainerHolder
     val artwork = store ?: application.container.artwork
-    val revision by remember(url, artwork) { artwork.updatesFor(url) }.collectAsState(0L)
+    // Only the revision subscription belongs to a URL. Do not carry the previous URL's
+    // revision into a fresh fetch and cancel/restart it when the new flow first emits.
+    val revision by key(url, artwork) { remember(url, artwork) { artwork.updatesFor(url) }.collectAsState(0L) }
     var storedImage by remember(artwork) { mutableStateOf<Any?>(null) }
     LaunchedEffect(url, revision) {
         if (url.isNullOrBlank()) { storedImage = null; return@LaunchedEffect }
@@ -96,22 +104,20 @@ internal fun rememberArtwork(url: String?, store: io.github.nutea.anylisten.core
 }
 
 @Composable
-internal fun rememberCoverAccent(url: String?, dark: Boolean): Color {
+internal fun rememberCoverAccent(image: Any?, dark: Boolean): Color {
     val fallback = MaterialTheme.colorScheme.surface
-    val application = LocalContext.current.applicationContext as? ContainerHolder ?: return fallback
-    val revision by remember(url) { application.container.artwork.updatesFor(url) }.collectAsState(0L)
-    val accent by produceState(fallback, url, dark, revision) {
-        if (url.isNullOrBlank()) {
+    val request = image as? coil.request.ImageRequest
+    // Follow the image being displayed, not a URL which may still be resolving. Equivalent
+    // source/cache URLs retain the same content key and do not reset the background.
+    val accent by produceState(fallback, request?.memoryCacheKey?.key, dark) {
+        if (request == null) {
             value = fallback
             return@produceState
         }
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val file = if (url.startsWith("file:")) File(android.net.Uri.parse(url).path!!)
-                else application.container.artwork.get(url)
-                CoverAccent.wash(file, dark)
-            }.getOrDefault(fallback)
+        val sampled = withContext(Dispatchers.IO) {
+            (request.data as? File)?.let { runCatching { CoverAccent.wash(it, dark) }.getOrNull() }
         }
+        if (sampled != null) value = sampled
     }
     return accent
 }
