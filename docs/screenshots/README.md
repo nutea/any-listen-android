@@ -18,4 +18,4 @@ adb -s emulator-5580 shell am instrument -w -e class io.github.nutea.anylisten.R
 adb -s emulator-5580 pull /sdcard/Android/data/io.github.nutea.anylisten.debug/files/readme-screenshots/. docs/screenshots/
 ```
 
-将设备序列号替换为自己的模拟器。测试通过后检查六张图片：library、playlist、player、lyrics、local、settings。公开截图只来自这个虚拟数据夹具，不从 `captures/private` 复制。
+将设备序列号替换为自己的模拟器。测试通过后检查十张图片，分别是 library、smart、albums、playlist、player、lyrics、immersive、silk、local 和 settings。公开截图只来自这个虚拟数据夹具，不从 `captures/private` 复制。

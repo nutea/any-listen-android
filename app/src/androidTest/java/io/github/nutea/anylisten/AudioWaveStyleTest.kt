@@ -130,15 +130,23 @@ class AudioWaveStyleTest {
 
     /** Opt-in, paced frames for a device screen recording of the actual player UI. */
     @Test fun recordWavePreview() {
-        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("wavePreview") == "true")
+        val arguments = InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue(arguments.getString("wavePreview") == "true")
+        val selection = arguments.getString("wavePreviewStyle")
+        val styles = PlayerStyle.entries.filter { it.hasWave && (selection == null || it.name == selection) }
+        require(styles.isNotEmpty()) { "Unknown audio wave style" }
         compose.mainClock.autoAdvance = false
-        val file = waveAudioFixture(context, 20)
+        val durationSeconds = 60
+        val file = waveAudioFixture(context, durationSeconds)
         var player: androidx.media3.exoplayer.ExoPlayer? = null
-        var style by mutableStateOf(PlayerStyle.COSMIC_DUST)
-        val cover = InstrumentationRegistry.getArguments().getString("coverPath")?.let { File(it).toURI().toString() }
+        var style by mutableStateOf(styles.first())
+        var positionMs by mutableLongStateOf(0L)
+        val cover = arguments.getString("coverPath")?.let { File(it).toURI().toString() }
         compose.setContent { AnyListenTheme(darkTheme = true) {
+            val caption = remember(style) { LrcParser.parse("[00:00.00]${label(playerStyleDetail(style))}") }
             PlayerContent(PlayerUiState(track = Track(TrackIdentity("preview", "wave"), label(playerStyleName(style)),
-                "音波动效预览", "", 20000), isPlaying = true, durationMs = 20000), { cover }, false, false,
+                "音波动效预览", "", durationSeconds * 1000L), isPlaying = true, positionMs = positionMs,
+                durationMs = durationSeconds * 1000L, lyrics = caption), { cover }, false, false,
                 PlayerActions({}, {}, {}, {}, {}, {}, {}, {}, {}), style = style)
         } }
         try {
@@ -146,12 +154,18 @@ class AudioWaveStyleTest {
                 player = androidx.media3.exoplayer.ExoPlayer.Builder(context,
                     io.github.nutea.anylisten.core.playback.AudioWaveRenderersFactory(context)).build().apply {
                     volume = 0f
+                    repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
                     setMediaItem(androidx.media3.common.MediaItem.fromUri(file.toURI().toString())); prepare(); play()
                 }
             }
-            for (option in PlayerStyle.entries.filter { it.hasWave }) {
+            for (option in styles) {
                 compose.runOnIdle { style = option }
-                repeat(100) { compose.mainClock.advanceTimeBy(32); Thread.sleep(32) }
+                repeat(if (selection == null) 100 else 380) { tick ->
+                    if (tick % 6 == 0) compose.runOnUiThread { positionMs = player?.currentPosition ?: 0L }
+                    compose.mainClock.advanceTimeBy(32)
+                    Thread.sleep(32)
+                }
+                assertTrue("PCM must remain active in $option", AudioWaveSignal.current().level > 0f)
                 capture("wave-active-${option.name.lowercase()}")
             }
         } finally {

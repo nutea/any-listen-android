@@ -1,0 +1,4 @@
+<resources>
+    <string name="player_progress">播放进度</string>
+    <string name="player_lyric_seek">跳到这一句</string>
+</resources>

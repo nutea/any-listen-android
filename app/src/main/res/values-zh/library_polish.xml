@@ -1,0 +1,16 @@
+<resources>
+    <string name="listening_device">本机听歌统计</string>
+    <string name="smart_frequent_detail">按本机播放次数排序</string>
+    <string name="smart_rediscover_detail">重温至少 30 天没听过的歌</string>
+    <string name="smart_random_detail">从曲库中随机挑选，最多 30 首</string>
+    <string name="smart_refresh">换一批</string>
+    <string name="smart_info">智能曲库说明</string>
+    <string name="smart_empty_frequent">在本机听过的歌曲会出现在这里。</string>
+    <string name="smart_empty_download">符合条件的已下载歌曲会出现在这里。</string>
+    <string name="smart_empty_rediscover">本机听过且至少 30 天未播放的歌曲会出现在这里。</string>
+    <string name="smart_history_empty">可搜索歌名、歌手、专辑，支持拼音和首字母。</string>
+    <string name="smart_clear_history">清空历史</string>
+    <string name="smart_picks">智能精选</string>
+    <string name="smart_more">查看统计说明</string>
+    <string name="smart_summary_loading">正在统计…</string>
+</resources>

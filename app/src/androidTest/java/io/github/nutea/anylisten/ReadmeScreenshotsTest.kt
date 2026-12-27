@@ -6,14 +6,11 @@ import android.graphics.Paint
 import android.graphics.LinearGradient
 import android.graphics.Shader
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,7 +28,7 @@ class ReadmeScreenshotsTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val titles = listOf("晚风来信", "云端散步", "橘色海岸", "月光邮局", "雨后晴空", "慢慢靠近", "山间回声", "星光抵达")
     private val artists = listOf("风屿", "白昼旅行家", "拾光乐队", "林间电台")
-    private val tracks = titles.mapIndexed { i, title -> Track(TrackIdentity("readme-demo", "$i"), title, artists[i % 4], "沿途的风景", 218000 + i * 1000L) }
+    private val tracks = titles.mapIndexed { i, title -> Track(TrackIdentity("readme-demo", "$i"), title, artists[i % 4], listOf("沿途的风景", "晴空来信", "日落之前", "在海边")[i % 4], 218000 + i * 1000L) }
     private val playlists = listOf(Playlist("love", "我喜欢", "love", 24), Playlist("last_played", "最近播放", "last_played", 18),
         Playlist("default", "默认列表", "default", 128)) + listOf("晚风与散步", "通勤的好心情", "安静工作一小时", "周末去看海", "睡前的最后一首").mapIndexed { i, name -> Playlist("demo-$i", name, "user", 8 + i * 3) }
     private val library = LibraryUiState(snapshot = LibrarySnapshot(playlists, playlists.associate { it.id to tracks }, 0, false), selected = playlists[3], filtered = tracks)
@@ -61,20 +58,24 @@ class ReadmeScreenshotsTest {
         val covers = covers()
         val cover: (Track?) -> String? = { t -> tracks.indexOfFirst { it.cacheKey == t?.cacheKey }.takeIf { it >= 0 }?.let { covers[it % covers.size] } }
         val page = mutableIntStateOf(0)
+        val stats = tracks.mapIndexed { i, track ->
+            ListeningStat(track.cacheKey, listenedMs = (24 - i) * 180000L, plays = (24 - i).toLong(),
+                lastPlayedAt = 1740000000000L - 86400000L * i)
+        }
+        val catalog = MusicCatalog.build(library.snapshot)
         val assets = tracks.mapIndexed { i,t -> LocalAssetItem(t.cacheKey,t.title,t.artist,t.album,t,LocalOrigin.DOWNLOAD,
             AssetCompleteness(true,SidecarState.READY,SidecarState.READY), bytes = (7+i)*1024*1024L) }
         compose.setContent {
-            AnyListenTheme(darkTheme = page.intValue == 4) {
+            AnyListenTheme(darkTheme = page.intValue == 4 || page.intValue == 7) {
                 Surface(Modifier.fillMaxSize().safeDrawingPadding().testTag("readme_frame")) {
                     Scaffold(bottomBar = {
-                        if (page.intValue != 2) Column {
-                            MiniPlayerContent(player,covers[0],{},{},{})
-                            NavigationBar {
-                                listOf(R.string.nav_library to Icons.Default.LibraryMusic,R.string.nav_downloads to Icons.Default.Folder,R.string.nav_settings to Icons.Default.Settings).forEachIndexed { i,spec ->
-                                    NavigationBarItem(selected = i == when(page.intValue) { 3 -> 1; 4 -> 2; else -> 0 }, onClick = {},
-                                        icon = { Icon(spec.second,null) }, label = { Text(stringResource(spec.first)) })
-                                }
-                            }
+                        if (page.intValue !in listOf(2, 7, 8)) Column {
+                            MiniPlayerContent(player, covers[0], {}, {}, {})
+                            ListenTabs(when (page.intValue) {
+                                3 -> "downloads"
+                                4 -> "settings"
+                                else -> "library"
+                            }) {}
                         }
                     }, contentWindowInsets = WindowInsets(0,0,0,0)) { padding ->
                         Box(Modifier.padding(padding)) {
@@ -84,6 +85,12 @@ class ReadmeScreenshotsTest {
                                 2 -> PlayerContent(player,cover,true,false,actions,downloaded = true)
                                 3 -> DownloadsContent(assets,assets.take(3),emptyList(),StorageSummary(72*1024*1024L,24*1024*1024L,28_000_000_000L),
                                     artwork = { cover(it.track) },onPlay = {},onDeleteDownload = {},onDeleteCache = {},onRetry = {},onCancel = {})
+                                5 -> LibrarySearchContent(library.snapshot, tracks.first().cacheKey, cover,
+                                    { false }, { true }, {}, { _, _ -> },
+                                    history = listOf("风屿", "晚风"), stats = stats) { _, _ -> }
+                                6 -> CatalogIndexContent(catalog, false, cover, {}, {}, {})
+                                7 -> PlayerContent(player, cover, true, false, actions, style = PlayerStyle.SILK_RIBBON)
+                                8 -> PlayerContent(player, cover, false, false, actions, style = PlayerStyle.IMMERSIVE)
                                 4 -> SettingsContent(ServerProfile("demo","https://music.example.com",serverName = "我的音乐空间",reportedVersion = "0.11.0-beta.1"),
                                     StorageSummary(72*1024*1024L,24*1024*1024L,28_000_000_000L),PlaybackMode.LIST_LOOP,"—",{},{},{},themeMode = ThemeMode.DARK)
                             }
@@ -108,5 +115,9 @@ class ReadmeScreenshotsTest {
         compose.onNodeWithTag("lyrics_page").assertIsDisplayed(); capture("lyrics")
         compose.runOnIdle { page.intValue = 3 }; capture("local")
         compose.runOnIdle { page.intValue = 4 }; capture("settings")
+        compose.runOnIdle { page.intValue = 5 }; capture("smart")
+        compose.runOnIdle { page.intValue = 6 }; capture("albums")
+        compose.runOnIdle { page.intValue = 7 }; capture("silk")
+        compose.runOnIdle { page.intValue = 8 }; capture("immersive")
     }
 }

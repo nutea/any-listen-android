@@ -1,6 +1,8 @@
 package io.github.nutea.anylisten.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +27,7 @@ internal fun PlaylistToolsSheet(vm: AppViewModel, dismiss: () -> Unit) {
     val copyId = remember { java.util.UUID.randomUUID().toString() }
     var name by remember { mutableStateOf(playlist.name) }
     ModalBottomSheet(onDismissRequest = { if (!state.playlistBusy) dismiss() },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         PlaylistOrderContent(original, vm::artworkUrl, state.playlistBusy || state.snapshot.offline, state.playlistError,
             { ordered -> vm.savePlaylistOrder(playlist.id, original, ordered) }, { copy = true })
@@ -48,28 +51,31 @@ internal fun PlaylistOrderContent(original: List<Track>, artwork: (Track?) -> St
     val drag = rememberQueueDrag(list, QueueSections(null, emptyList(), draft)) { from, to ->
         if (!disabled) QueueReorder.move(draft, null, emptyList(), from, to)?.let { draft = it.queue }
     }
-    Column(Modifier.fillMaxWidth().heightIn(max = 600.dp).testTag("playlist_tools_sheet")) {
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
-            Text(stringResource(R.string.playlist_tools), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.playlist_order_hint), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
-            if (disabled) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(copy, enabled = !disabled, modifier = Modifier.weight(1f).testTag("playlist_copy")) { Text(stringResource(R.string.playlist_copy)) }
-                Button({ save(draft) }, enabled = !disabled && draft != original,
-                    modifier = Modifier.weight(1f).testTag("playlist_order_save")) { Text(stringResource(R.string.playlist_order_save)) }
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 600.dp).testTag("playlist_tools_sheet")) {
+        val headerHeight = (maxHeight * .52f).coerceAtMost(240.dp)
+        Column {
+            Column(Modifier.heightIn(max = headerHeight).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
+                Text(stringResource(R.string.playlist_tools), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.playlist_order_hint), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+                if (disabled) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FilledTonalButton(copy, enabled = !disabled, modifier = Modifier.weight(1f).testTag("playlist_copy")) { Text(stringResource(R.string.playlist_copy)) }
+                    Button({ save(draft) }, enabled = !disabled && draft != original,
+                        modifier = Modifier.weight(1f).testTag("playlist_order_save")) { Text(stringResource(R.string.playlist_order_save)) }
+                }
             }
-        }
-        HorizontalDivider()
-        LazyColumn(Modifier.weight(1f, fill = false), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(draft, key = { it.cacheKey }) { track ->
-                with(drag) {
-                    Row(Modifier.fillMaxWidth().rowModifier(track.cacheKey).padding(start = 24.dp, end = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Artwork(artwork(track), Modifier.size(44.dp), track.album)
-                        TrackHeading(track.title, trackSubtitle(track), Modifier.weight(1f))
-                        if (!disabled) QueueDragHandle(drag, track, draft)
+            RowDivider(20.dp)
+            LazyColumn(Modifier.weight(1f, fill = false), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(draft, key = { it.cacheKey }) { track ->
+                    with(drag) {
+                        Row(Modifier.fillMaxWidth().rowModifier(track.cacheKey).padding(start = 20.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Artwork(artwork(track), Modifier.size(46.dp), track.album, 10.dp)
+                            TrackHeading(track.title, trackSubtitle(track), Modifier.weight(1f))
+                            if (!disabled) QueueDragHandle(drag, track, draft)
+                        }
                     }
                 }
             }

@@ -8,15 +8,21 @@
 
 ## 界面预览
 
-以下为应用实际界面，全部使用**虚拟歌曲、歌手、歌单、歌词、存储数据及示例服务器地址**。封面为本项目绘制的演示图，不包含私人音乐库或真实账号信息。
+以下截图来自 [v0.1.5-beta.1 测试版](https://github.com/nutea/any-listen-android/releases/tag/v0.1.5-beta.1)，使用虚拟曲库、原创演示歌词、示例存储数据和服务器地址。封面由测试代码绘制。
 
-| 音乐库 | 歌曲清单 | 正在播放 |
+| 音乐库 | 智能曲库 | 专辑 |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/library.png" width="250" alt="音乐库：常用入口与自定义歌单" /> | <img src="docs/screenshots/playlist.png" width="250" alt="歌曲清单：封面、歌名和快捷操作" /> | <img src="docs/screenshots/player.png" width="250" alt="播放页：封面、当前歌词与播放控制" /> |
+| <img src="docs/screenshots/library.png" width="250" alt="常用入口和自定义歌单" /> | <img src="docs/screenshots/smart.png" width="250" alt="本机听歌统计、智能精选与搜索历史" /> | <img src="docs/screenshots/albums.png" width="250" alt="按封面浏览专辑" /> |
 
-| 全屏歌词 | 本地音乐 | 深色主题 |
+| 歌曲清单 | 正在播放 | 全屏歌词 |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/lyrics.png" width="250" alt="全屏歌词：当前歌词高亮" /> | <img src="docs/screenshots/local.png" width="250" alt="本地音乐：存储统计与下载列表" /> | <img src="docs/screenshots/settings.png" width="250" alt="设置：深色主题和自动缓存选项" /> |
+| <img src="docs/screenshots/playlist.png" width="250" alt="当前歌曲和歌单操作" /> | <img src="docs/screenshots/player.png" width="250" alt="经典封面与播放控制" /> | <img src="docs/screenshots/lyrics.png" width="250" alt="跟随播放进度高亮当前句" /> |
+
+| 流光绸缎 | 本地音乐 | 深色主题 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/silk.png" width="250" alt="流光绸缎音波环绕圆形封面" /> | <img src="docs/screenshots/local.png" width="250" alt="存储统计、下载与缓存" /> | <img src="docs/screenshots/settings.png" width="250" alt="主题、播放页风格和存储设置" /> |
+
+也可以查看[沉浸封面](docs/screenshots/immersive.png)和[截图生成方法](docs/screenshots/README.md)。
 
 ## 功能
 
@@ -25,7 +31,7 @@
 | 音乐库 | 我喜欢、最近播放、自定义歌单；全局／歌单范围搜索、搜索历史、拼音／首字母、下载筛选、常听／久未听／随机探索 |
 | 歌曲操作 | 播放、稍后播放、队列拖动排序；联网时收藏、添加／移除／批量移动曲目、保存歌单顺序及复制歌单 |
 | 播放 | 后台播放、系统媒体通知、顺序/随机/循环、进度恢复；定时停止、音频信息、均衡器、保音高倍速及桌面小组件 |
-| 封面与歌词 | 五种播放页风格；双语／罗马音／逐字歌词与偏移；歌词候选匹配、LRC 导入、本机覆盖或服务器保存 |
+| 封面与歌词 | 八种播放页风格，含六种音波效果。支持双语、罗马音、逐字歌词、时间偏移、候选匹配、LRC 导入、本机覆盖与服务器保存 |
 | 下载与离线 | 下载歌曲时一并保存服务端可提供的封面和歌词；已下载歌曲和完整的播放缓存可离线使用 |
 | 本地管理 | 已下载、已缓存、任务三个标签均支持多选；批量播放、稍后播放、删除，任务批量重试、取消、移除 |
 | 设置 | 歌曲自动缓存开关、存储统计、清理播放缓存，以及浅色/深色/跟随系统主题 |
@@ -50,7 +56,7 @@
 
 新功能建议可以交流，但不会作为日常维护的重点，也不承诺采纳或排期。是否实现会结合作者自身需求、项目定位和维护精力决定，反馈与修复也无法保证固定时限。
 
-欢迎针对明确问题提交修复 PR；涉及较大功能扩展时，建议先通过 Issue 说明用途和方案，确认方向后再投入开发。构建与调试见[开发指南](docs/DEVELOPMENT.md)，签名与分发见[发布说明](docs/RELEASE.md)。
+欢迎针对明确问题提交修复 PR；涉及较大功能扩展时，建议先通过 Issue 说明用途和方案，确认方向后再投入开发。构建与调试见[开发指南](docs/DEVELOPMENT.md)，页面与动效见[界面与交互约定](docs/UI_DESIGN.md)，签名与分发见[发布说明](docs/RELEASE.md)。
 
 ## 许可证与致谢
 

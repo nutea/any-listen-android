@@ -1,0 +1,16 @@
+<resources>
+    <string name="listening_device">Listening on this device</string>
+    <string name="smart_frequent_detail">Ranked by play count</string>
+    <string name="smart_rediscover_detail">Last played at least 30 days ago</string>
+    <string name="smart_random_detail">A fresh mix of up to 30 songs</string>
+    <string name="smart_refresh">Shuffle again</string>
+    <string name="smart_info">About smart library</string>
+    <string name="smart_empty_frequent">Songs will appear here as you listen on this device.</string>
+    <string name="smart_empty_download">Downloads matching your filters will appear here.</string>
+    <string name="smart_empty_rediscover">Songs last played at least 30 days ago on this device will appear here.</string>
+    <string name="smart_history_empty">Search by title, artist, album or pinyin.</string>
+    <string name="smart_clear_history">Clear history</string>
+    <string name="smart_picks">Collections</string>
+    <string name="smart_more">How it works</string>
+    <string name="smart_summary_loading">Loading listening stats…</string>
+</resources>

@@ -1,6 +1,17 @@
 package io.github.nutea.anylisten.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,9 +31,9 @@ import io.github.nutea.anylisten.ui.*
 
 @Composable
 fun LibraryScreen(vm: AppViewModel, onOpenPlaylist: (Playlist) -> Unit, onSearch: () -> Unit,
-    onArtists: () -> Unit = {}, onAlbums: () -> Unit = {}) {
+    onArtists: () -> Unit = {}, onAlbums: () -> Unit = {}, onSmartLibrary: () -> Unit = onSearch) {
     val state by vm.library.collectAsState()
-    LibraryOverviewContent(state, vm::artworkUrl, onOpenPlaylist, onSearch, vm::playlistArtworkUrl, vm::editPlaylist, vm::clearPlaylistError, onArtists, onAlbums)
+    LibraryOverviewContent(state, vm::artworkUrl, onOpenPlaylist, onSearch, vm::playlistArtworkUrl, vm::editPlaylist, vm::clearPlaylistError, onArtists, onAlbums, onSmartLibrary)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -31,7 +42,7 @@ fun LibraryOverviewContent(state: LibraryUiState, artwork: (Track?) -> String?,
     onOpenPlaylist: (Playlist) -> Unit, onSearch: () -> Unit,
     playlistArtwork: (Playlist) -> String? = { it.coverUrl },
     onEdit: (PlaylistEdit) -> Unit = {}, onBeginEdit: () -> Unit = {},
-    onArtists: () -> Unit = {}, onAlbums: () -> Unit = {},
+    onArtists: () -> Unit = {}, onAlbums: () -> Unit = {}, onSmartLibrary: () -> Unit = onSearch,
 ) {
     var editing by remember { mutableStateOf<Playlist?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -43,87 +54,88 @@ fun LibraryOverviewContent(state: LibraryUiState, artwork: (Track?) -> String?,
         if (state.playlistEditSuccess > 0) { editing = null; creating = false; deleting = null }
     }
 
+    val compact = isShortLandscape()
     val builtins = listOf("love", "last_played", "default")
     val custom = state.snapshot.playlists.filter { it.id !in builtins }
     LazyColumn(Modifier.fillMaxSize().testTag("library_overview"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.library_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            PageHeading(stringResource(R.string.library_title)) {
                 IconButton(onClick = {
-                    onBeginEdit(); createId = java.util.UUID.randomUUID().toString(); creating = true
-                }, enabled = editable) { Icon(Icons.Default.Add, stringResource(R.string.playlist_create)) }
-                IconButton(onClick = onSearch) { Icon(Icons.Default.Search, stringResource(R.string.show_search)) }
+                    onBeginEdit()
+                    createId = java.util.UUID.randomUUID().toString()
+                    creating = true
+                }, enabled = editable) { Icon(Icons.Rounded.Add, stringResource(R.string.playlist_create), Modifier.size(26.dp)) }
+                IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, stringResource(R.string.show_search), Modifier.size(26.dp)) }
             }
             if (state.snapshot.offline) Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { Notice(stringResource(R.string.offline_banner)) }
             if (!creating && editing == null && deleting == null) state.playlistError?.let {
                 Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { Notice(it, error = true) }
             }
             state.error?.let { Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { Notice(it, error = true) } }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                builtins.forEachIndexed { index, id ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 4.dp, bottom = if (compact) 13.dp else 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                builtins.forEach { id ->
                     val playlist = state.snapshot.playlists.firstOrNull { it.id == id }
-                    val label = stringResource(when (id) { "love" -> R.string.list_love; "last_played" -> R.string.list_last_played; else -> R.string.list_default })
-                    val color = when(index) { 0 -> MaterialTheme.colorScheme.primaryContainer; 1 -> MaterialTheme.colorScheme.secondaryContainer; else -> MaterialTheme.colorScheme.tertiaryContainer }
-                    val ink = when(index) { 0 -> MaterialTheme.colorScheme.onPrimaryContainer; 1 -> MaterialTheme.colorScheme.onSecondaryContainer; else -> MaterialTheme.colorScheme.onTertiaryContainer }
-                    Column(Modifier.weight(1f).testTag("playlist_$id").clickable(enabled = playlist != null) { playlist?.let(onOpenPlaylist) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Surface(shape = RoundedCornerShape(24.dp), color = color, modifier = Modifier.size(80.dp)) {
-                            Box(contentAlignment = Alignment.Center) { Icon(when(index) { 0 -> Icons.Default.Favorite; 1 -> Icons.Default.History; else -> Icons.Default.LibraryMusic }, null, Modifier.size(34.dp), tint = ink) }
+                    val label = stringResource(when (id) {
+                        "love" -> R.string.list_love
+                        "last_played" -> R.string.list_last_played
+                        else -> R.string.list_default
+                    })
+                    val press = remember { MutableInteractionSource() }
+                    val item = Modifier.weight(1f).testTag("playlist_$id")
+                        .clickable(press, indication = null, enabled = playlist != null) { playlist?.let(onOpenPlaylist) }
+                    val caption: @Composable () -> Unit = {
+                        Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 2,
+                            textAlign = if (compact) TextAlign.Start else TextAlign.Center, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.track_count, playlist?.trackCount ?: 0),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (compact) {
+                        Row(item, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CollectionArtwork(id, Modifier.size(50.dp).pressFeedback(press, .94f))
+                            Column(Modifier.weight(1f)) { caption() }
                         }
-                        Text(label, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(stringResource(R.string.track_count, playlist?.trackCount ?: 0), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                listOf(Triple(R.string.catalog_artists, Icons.Default.Person, onArtists), Triple(R.string.catalog_albums, Icons.Default.Album, onAlbums)).forEach { (label, icon, action) ->
-                    Surface(onClick = action, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.weight(1f)) {
-                        Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text(stringResource(label), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Column(item, horizontalAlignment = Alignment.CenterHorizontally) {
+                            CollectionArtwork(id, Modifier.widthIn(max = 142.dp).fillMaxWidth().pressFeedback(press, .94f))
+                            Spacer(Modifier.height(10.dp))
+                            caption()
                         }
                     }
                 }
             }
-            Surface(onClick = onSearch, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag("smart_library_entry")) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.smart_library_title), style = MaterialTheme.typography.titleSmall)
-                        Text(stringResource(R.string.smart_library_subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.Default.ChevronRight, null)
-                }
-            }
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.custom_playlists), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Text(custom.size.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LibraryShortcuts(onArtists, onAlbums, onSmartLibrary)
+            Row(Modifier.padding(horizontal = 20.dp).padding(top = 23.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text(stringResource(R.string.custom_playlists), Modifier.semantics { heading() }.weight(1f, fill = false),
+                    style = MaterialTheme.typography.titleLarge)
+                Text(custom.size.toString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        items(custom, key = { it.id }) { playlist ->
-            Row(Modifier.fillMaxWidth().testTag("playlist_${playlist.id}").clickable { onOpenPlaylist(playlist) }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Artwork(playlistArtwork(playlist) ?: artwork(state.snapshot.tracksByPlaylist[playlist.id]?.firstOrNull()), Modifier.size(58.dp), playlist.name, 12.dp, playlist = true)
+        itemsIndexed(custom, key = { _, playlist -> playlist.id }) { index, playlist ->
+            Row(Modifier.fillMaxWidth().testTag("playlist_${playlist.id}").clickable { onOpenPlaylist(playlist) }.padding(start = 20.dp, end = 12.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                Artwork(playlistArtwork(playlist) ?: artwork(state.snapshot.tracksByPlaylist[playlist.id]?.firstOrNull()), Modifier.size(56.dp), playlist.name, 12.dp, playlist = true)
                 Column(Modifier.weight(1f)) {
                     Text(playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(stringResource(R.string.track_count, playlist.trackCount), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (playlist.canManage) Box {
                     IconButton(onClick = { menu = playlist.id }, enabled = editable) {
-                        Icon(Icons.Default.MoreVert, stringResource(R.string.playlist_options, playlist.name))
+                        Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.playlist_options, playlist.name))
                     }
-
-                } else Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else Icon(Icons.Rounded.ChevronRight, null, Modifier.padding(end = 12.dp).size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (index < custom.lastIndex) RowDivider(inset = 89.dp)
         }
-        if (custom.isEmpty()) item { Text(stringResource(R.string.custom_playlists_empty), Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (custom.isEmpty()) item {
+            EmptyContent(Icons.Rounded.LibraryMusic, stringResource(R.string.custom_playlists_empty), "")
+        }
     }
     custom.firstOrNull { it.id == menu }?.let { playlist ->
         ModalBottomSheet(onDismissRequest = { menu = null }, containerColor = MaterialTheme.colorScheme.surfaceContainer,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Artwork(playlistArtwork(playlist) ?: artwork(state.snapshot.tracksByPlaylist[playlist.id]?.firstOrNull()),
@@ -208,5 +220,48 @@ private fun PlaylistActionRow(icon: androidx.compose.ui.graphics.vector.ImageVec
         horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(22.dp), tint = color)
         Text(stringResource(label), style = MaterialTheme.typography.bodyLarge, color = color)
+    }
+}
+
+
+@Composable
+private fun LibraryShortcuts(onArtists: () -> Unit, onAlbums: () -> Unit, onSearch: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val compact = isShortLandscape()
+    val entries = listOf(Triple(R.string.catalog_artists, Icons.Rounded.Mic, onArtists),
+        Triple(R.string.catalog_albums, Icons.Rounded.Album, onAlbums))
+    val visible = if (compact) entries + Triple(R.string.smart_library_title, Icons.Rounded.AutoAwesome, onSearch) else entries
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).clip(MaterialTheme.shapes.large)
+        .background(colors.surfaceContainer)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            visible.forEachIndexed { i, (label, glyph, action) ->
+                if (i > 0) VerticalDivider(Modifier.height(23.dp), thickness = .5.dp, color = colors.outlineVariant)
+                val tag = if (label == R.string.smart_library_title) Modifier.testTag("smart_library_entry") else Modifier
+                Row(Modifier.weight(1f).then(tag).clickable(onClick = action).heightIn(min = 57.dp)
+                    .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(glyph, null, Modifier.size(23.dp), colors.primary)
+                    Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Icon(Icons.Rounded.ChevronRight, null, Modifier.size(19.dp), colors.onSurfaceVariant)
+                }
+            }
+        }
+        if (compact) return@Column
+        RowDivider(16.dp)
+        BoxWithConstraints(Modifier.fillMaxWidth().testTag("smart_library_entry").clickable(onClick = onSearch)) {
+            val wide = maxWidth >= 332.dp && LocalDensity.current.fontScale <= 1.1f
+            if (wide) Spacer(Modifier.matchParentSize().padding(start = 222.dp, end = 32.dp)
+                .soundLines(colors.primary, .48f))
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(23.dp), colors.primary)
+                Column(Modifier.weight(1f).padding(end = if (wide) 62.dp else 0.dp)) {
+                    Text(stringResource(R.string.smart_library_title), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.smart_library_subtitle), Modifier.padding(top = 2.dp),
+                        style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading), color = colors.onSurfaceVariant)
+                }
+                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(19.dp), colors.onSurfaceVariant)
+            }
+        }
     }
 }

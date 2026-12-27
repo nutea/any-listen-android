@@ -129,13 +129,12 @@
     <string name="settings_clear_cache">Clear playback cache</string>
     <string name="settings_export_diagnostics">Export diagnostics</string>
     <string name="cache_cleared">Playback cache cleared</string>
-    <string name="connect_headline">Your music.\nYour space.</string>
     <string name="connect_intro">Connect to your Any Listen server and pick up where you left off.</string>
     <string name="connect_security">Your connection is encrypted. Your music stays on your server.</string>
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
     <string name="library_subtitle">%1$d playlists · made for your listening</string>
-    <string name="track_count">%1$d tracks</string>
+    <string name="track_count">Tracks · %1$d</string>
     <string name="clear_search">Clear search</string>
     <string name="library_empty_title">Your library starts here</string>
     <string name="no_tracks_title">No tracks here yet</string>
@@ -165,13 +164,10 @@
     <string name="tasks_empty">All caught up</string>
     <string name="downloads_empty_detail">Download a track from its menu in your library.</string>
     <string name="delete_download_confirm">Remove the local copy of “%1$s”? Your server file stays unchanged.</string>
-    <string name="settings_subtitle">Your connection and listening preferences.</string>
     <string name="settings_storage_title">Downloads &amp; storage</string>
-    <string name="cache_size">Playback cache · %1$s</string>
     <string name="settings_about">About this app</string>
     <string name="sign_out_confirm">Disconnect from this server? You can sign in again later.</string>
     <string name="track_available_offline">Available offline</string>
-    <string name="cached_resources_size">Covers and lyrics · %1$s (kept when clearing playback cache)</string>
     <string name="playlists_tab">Playlists</string>
     <string name="choose_playlist">Choose a playlist</string>
     <string name="show_search">Search</string>
@@ -196,8 +192,6 @@
     <string name="settings_playback">Playback</string>
     <string name="settings_storage">Storage</string>
     <string name="settings_playback_resume">The current track and position are restored after you leave the app.</string>
-    <string name="settings_downloads_size">Downloads · %1$s</string>
-    <string name="settings_free_space">Free space · %1$s</string>
     <string name="play_later">Play later</string>
     <string name="play_later_added">Added %1$d to Play later</string>
     <string name="sort_tracks">Sort</string>
@@ -223,7 +217,7 @@
     <string name="library_search_playlist_scope">Search scope: %1$s</string>
     <string name="library_search_playlist_missing">This playlist no longer exists. Go back and choose another.</string>
     <string name="library_search_start">Search your library</string>
-    <string name="library_search_results">%1$d songs found</string>
+    <string name="library_search_results">Results · %1$d</string>
     <string name="library_search_origins">In: %1$s</string>
     <string name="cd_downloaded">Downloaded</string>
     <string name="remove_download_task">Remove task</string>
@@ -283,7 +277,7 @@
     <string name="comments_empty">No comments yet</string>
     <string name="comments_previous">Previous</string>
     <string name="comments_next">Next</string>
-    <string name="comments_page">Page %1$d · %2$d comments</string>
+    <string name="comments_page">Page %1$d · Comments %2$d</string>
     <string name="comments_likes">%1$d likes</string>
     <string name="comments_refresh">Refresh</string>
     <string name="comments_image">Comment image</string>
@@ -300,7 +294,7 @@
     <string name="catalog_artist">Artist</string>
     <string name="catalog_album">Album</string>
     <string name="catalog_scope">Songs collected in your library</string>
-    <string name="catalog_artist_count">%1$d songs · %2$d albums</string>
+    <string name="catalog_artist_count">Songs %1$d · Albums %2$d</string>
     <string name="catalog_empty">No matching songs in your library yet</string>
     <string name="catalog_unavailable">No longer in your library</string>
     <string name="catalog_tracks">Songs</string>
@@ -356,7 +350,7 @@
     <string name="smart_rediscover">Rediscover</string>
     <string name="smart_random">Discover</string>
     <string name="search_history">Search history</string>
-    <string name="listening_summary">%1$d plays · %2$d minutes listened</string>
+    <string name="listening_summary">Plays %1$d · %2$d min</string>
     <string name="listening_since_install">Local listening stats start with this feature. A play counts after 30 seconds, or half of a short song.</string>
     <string name="smart_rediscover_hint">Rediscover includes songs you have listened to here but have not played for at least 30 days. Tap Discover again for a fresh selection. Search supports Chinese pinyin and initials.</string>
     <string name="smart_library_title">Smart library</string>

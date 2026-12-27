@@ -1,0 +1,7 @@
+<resources>
+    <string name="utility_storage_resources">Covers and lyrics</string>
+    <string name="utility_storage_hint">Clearing playback cache keeps your downloads, covers and lyrics.</string>
+    <string name="utility_connecting">Connecting…</string>
+    <string name="utility_testing">Testing connection…</string>
+    <string name="utility_tasks_empty_detail">Queued and unfinished downloads appear here.</string>
+</resources>

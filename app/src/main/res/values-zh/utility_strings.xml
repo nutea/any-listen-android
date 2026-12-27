@@ -1,0 +1,7 @@
+<resources>
+    <string name="utility_storage_resources">封面与歌词</string>
+    <string name="utility_storage_hint">清理播放缓存会保留已下载的歌曲、封面与歌词。</string>
+    <string name="utility_connecting">正在连接…</string>
+    <string name="utility_testing">正在测试连接…</string>
+    <string name="utility_tasks_empty_detail">排队中和未完成的下载会显示在这里。</string>
+</resources>

@@ -10,6 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.core.net.toUri
+import androidx.core.graphics.get
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import io.github.nutea.anylisten.ui.AppViewModel
@@ -37,7 +39,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import io.github.nutea.anylisten.R
 import io.github.nutea.anylisten.core.model.Playlist
@@ -76,7 +77,7 @@ internal fun rememberArtwork(url: String?, store: io.github.nutea.anylisten.core
         while (true) {
             try {
                 val (file, contentKey) = withContext(Dispatchers.IO) {
-                    val file = if (url.startsWith("file:")) File(android.net.Uri.parse(url).path!!) else artwork.get(url)
+                    val file = if (url.startsWith("file:")) File(url.toUri().path!!) else artwork.get(url)
                     val digest = java.security.MessageDigest.getInstance("SHA-256")
                     file.inputStream().use { input ->
                         val buffer = ByteArray(16384)
@@ -144,7 +145,7 @@ internal object CoverAccent {
             while (y < bitmap.height) {
                 var x = 0
                 while (x < bitmap.width) {
-                    val pixel = bitmap.getPixel(x, y)
+                    val pixel = bitmap[x, y]
                     if (android.graphics.Color.alpha(pixel) > 120) {
                         red += android.graphics.Color.red(pixel)
                         green += android.graphics.Color.green(pixel)
@@ -166,18 +167,6 @@ internal object CoverAccent {
 }
 
 @Composable
-internal fun PageHeading(title: String, subtitle: String = "", action: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium)
-            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-        }
-        action()
-    }
-}
-
-@Composable
 internal fun Notice(text: String, error: Boolean = false) {
     Surface(color = if (error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
         shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
@@ -193,9 +182,9 @@ internal fun Notice(text: String, error: Boolean = false) {
 internal fun EmptyContent(icon: ImageVector, title: String, detail: String, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(icon, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(icon, null, Modifier.size(37.dp), tint = MaterialTheme.colorScheme.primary)
         Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
@@ -219,8 +208,8 @@ internal fun ActionLine(label: String, icon: ImageVector, onClick: () -> Unit, e
     val tint = if (!enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = .38f)
         else if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = tint)
+        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(22.dp), tint = tint)
         Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
     }
 }

@@ -1,0 +1,4 @@
+<resources>
+    <string name="player_progress">Playback position</string>
+    <string name="player_lyric_seek">Jump to this lyric</string>
+</resources>

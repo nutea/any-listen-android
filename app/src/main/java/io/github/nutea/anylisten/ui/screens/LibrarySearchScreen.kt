@@ -1,19 +1,29 @@
 package io.github.nutea.anylisten.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import io.github.nutea.anylisten.ui.tickHaptic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ManageSearch
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
+import kotlinx.coroutines.flow.first
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.nutea.anylisten.R
@@ -30,7 +39,7 @@ import io.github.nutea.anylisten.core.model.*
 import io.github.nutea.anylisten.ui.AppViewModel
 
 @Composable
-fun LibrarySearchScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlayer: () -> Unit, playlistId: String? = null) {
+fun LibrarySearchScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlayer: () -> Unit, playlistId: String? = null, focusInput: Boolean = false) {
     val state by vm.library.collectAsState()
     val player by vm.player.collectAsState()
     val downloadedKeys = downloadedTrackKeys(vm)
@@ -39,7 +48,7 @@ fun LibrarySearchScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlayer: () -
     LibrarySearchContent(state.snapshot, player.track?.cacheKey, vm::artworkUrl, vm::isFavorite, vm::isAvailableOffline, onBack,
         { tracks, track -> if (track.cacheKey == player.track?.cacheKey) onOpenPlayer() else vm.play(tracks, track) }, downloaded = { it.cacheKey in downloadedKeys }, isPlaying = player.isPlaying,
         history = history, stats = stats, downloadedKeys = downloadedKeys, rememberSearch = vm::rememberSearch,
-        clearHistory = vm::clearSearchHistory, playlistId = playlistId) { track, action ->
+        clearHistory = vm::clearSearchHistory, playlistId = playlistId, focusInput = focusInput) { track, action ->
         when(action) {
             TrackAction.FAVORITE -> vm.toggleFavorite(track)
             TrackAction.ADD -> vm.startAddToPlaylist(track)
@@ -50,14 +59,14 @@ fun LibrarySearchScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlayer: () -
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork: (Track?) -> String?,
     favorite: (Track) -> Boolean, offlineReady: (Track) -> Boolean, onBack: () -> Unit,
     onPlay: (List<Track>, Track) -> Unit, downloaded: (Track) -> Boolean = { false }, isPlaying: Boolean = false,
     history: List<String> = emptyList(), stats: List<ListeningStat> = emptyList(), downloadedKeys: Set<String> = emptySet(),
     rememberSearch: (String) -> Unit = {}, clearHistory: () -> Unit = {}, playlistId: String? = null,
-    onAction: (Track, TrackAction) -> Unit) {
+    focusInput: Boolean = false, onAction: (Track, TrackAction) -> Unit) {
     val scopePlaylist = snapshot.playlists.firstOrNull { it.id == playlistId }
     val scopeUnavailable = playlistId != null && scopePlaylist == null
     var query by rememberSaveable(playlistId) { mutableStateOf("") }
@@ -65,96 +74,281 @@ fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork
     var onlyDownloaded by rememberSaveable(playlistId) { mutableStateOf(false) }
     var smart by rememberSaveable(playlistId) { mutableStateOf(SmartLibrary.ALL) }
     var randomSeed by rememberSaveable(playlistId) { mutableIntStateOf(0) }
-    val index by key(playlistId) { produceState<LibrarySearch.Index?>(null, snapshot) {
-        value = withContext(Dispatchers.Default) { LibrarySearch.index(snapshot, playlistId) }
-    } }
-    val results by key(playlistId) { produceState<List<LibrarySearchHit>>(emptyList(), index, query, smart, randomSeed, stats, onlyDownloaded, downloadedKeys) {
-        value = withContext(Dispatchers.Default) {
-            val base = if (query.isBlank()) index?.all.orEmpty() else index?.find(query).orEmpty()
-            val eligible = base.filter { !onlyDownloaded || it.track.cacheKey in downloadedKeys }
-            val selected = SmartTracks.select(eligible.map { it.track }, stats, smart, System.currentTimeMillis(), randomSeed)
-            val hits = base.associateBy { it.track.cacheKey }
-            selected.mapNotNull { hits[it.cacheKey] }
-        }
-    } }
-    val keyboard = LocalSoftwareKeyboardController.current
-    Column(Modifier.fillMaxSize().testTag("library_search")) {
-        Row(Modifier.padding(end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { keyboard?.hide(); onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back_to_library)) }
-            OutlinedTextField(query, { query = it }, singleLine = true, enabled = !scopeUnavailable,
-                placeholder = { Text(stringResource(if (playlistId == null) R.string.library_search_hint else R.string.library_search_playlist_hint), style = MaterialTheme.typography.bodyMedium) },
-                trailingIcon = { if(query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, stringResource(R.string.clear_search)) } },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { rememberSearch(query); keyboard?.hide() }), modifier = Modifier.weight(1f).testTag("library_search_input"))
-        }
-        Text(when {
-            scopeUnavailable -> stringResource(R.string.library_search_playlist_missing)
-            scopePlaylist != null -> stringResource(R.string.library_search_playlist_scope, playlistName(scopePlaylist))
-            else -> stringResource(R.string.library_search_scope)
-        }, Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("library_search_scope"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (snapshot.offline) Text(stringResource(R.string.library_search_offline), Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(onlyDownloaded, { onlyDownloaded = !onlyDownloaded }, enabled = !scopeUnavailable, label = { Text(stringResource(R.string.search_downloaded)) }, modifier = Modifier.testTag("search_downloaded"))
-            SmartLibrary.entries.forEach { mode ->
-                FilterChip(smart == mode, { smart = mode; if (mode == SmartLibrary.RANDOM) randomSeed++ }, enabled = !scopeUnavailable, label = { Text(stringResource(when(mode) {
-                    SmartLibrary.ALL -> R.string.smart_all; SmartLibrary.FREQUENT -> R.string.smart_frequent
-                    SmartLibrary.REDISCOVER -> R.string.smart_rediscover; SmartLibrary.RANDOM -> R.string.smart_random
-                })) }, modifier = Modifier.testTag("smart_${mode.name}"))
-            }
-        }
-        val keys = remember(index) { index?.all.orEmpty().map { it.track.cacheKey }.toSet() }
-        val libraryStats = stats.filter { it.trackKey in keys }
-        Text(stringResource(R.string.listening_summary, libraryStats.sumOf { it.plays }, libraryStats.sumOf { it.listenedMs } / 60000),
-            Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (scopeUnavailable) {
-            Spacer(Modifier.weight(1f))
-        } else if (query.isBlank() && smart == SmartLibrary.ALL && !onlyDownloaded) {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.search_history), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                        TextButton(clearHistory, enabled = history.isNotEmpty(), modifier = Modifier.testTag("search_history_clear")) { Text(stringResource(R.string.clear_search)) }
-                    }
-                    Text(stringResource(R.string.listening_since_install), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                items(history, key = { it }) { previous ->
-                    ListItem(headlineContent = { Text(previous) }, leadingContent = { Icon(Icons.Default.History, null) },
-                        modifier = Modifier.fillMaxWidth().clickable { query = previous; rememberSearch(previous) }.testTag("search_history_$previous"))
-                }
-                item { Text(stringResource(R.string.smart_rediscover_hint), Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-        } else {
-            Text(stringResource(R.string.library_search_results, results.size), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.titleSmall)
-            if (results.isEmpty()) Text(stringResource(R.string.search_empty_detail), Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            key(query) { LazyColumn(Modifier.weight(1f)) {
-                items(results, key = { it.track.cacheKey }) { hit ->
-                    val track = hit.track
-                    val origins = hit.playlistIds.mapNotNull { id -> snapshot.playlists.firstOrNull { it.id == id } }.map { playlistName(it) }.joinToString(" · ")
-                    Row(Modifier.fillMaxWidth().clickable { rememberSearch(query); keyboard?.hide(); onPlay(results.map { it.track }, track) }.padding(start = 20.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Artwork(artwork(track), Modifier.size(48.dp), track.album.ifBlank { track.title })
-                        Column(Modifier.weight(1f)) {
-                            Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (currentKey == track.cacheKey) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                            Text(trackSubtitle(track), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(stringResource(R.string.library_search_origins, origins), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary)
-                        }
-                        if (currentKey == track.cacheKey) PlaybackIndicator(isPlaying)
-                        IconButton(onClick = { keyboard?.hide(); menuTrack = track }) { Icon(Icons.Default.MoreHoriz, stringResource(R.string.track_options, track.title)) }
-                    }
-                }
-            } }
+    val scroll = rememberLazyListState()
+    val focus = remember { FocusRequester() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var requestFocus by rememberSaveable(playlistId) { mutableStateOf(focusInput) }
+    val browsing by remember(playlistId) {
+        derivedStateOf { query.isBlank() && smart == SmartLibrary.ALL && !onlyDownloaded }
+    }
+    val filters by remember(playlistId) { derivedStateOf { SearchFilters(query, smart, randomSeed, onlyDownloaded) } }
+    // Reset immediately when the source changes, before indexing on the worker thread.
+    val source = remember(playlistId, snapshot) { Any() }
+    val index by key(source) {
+        produceState<LibrarySearch.Index?>(null) {
+            value = withContext(Dispatchers.Default) { LibrarySearch.index(snapshot, playlistId) }
         }
     }
-    menuTrack?.let { track ->
-        ModalBottomSheet(onDismissRequest = { menuTrack = null }) {
-            TrackHeading(track.title, trackSubtitle(track), Modifier.padding(20.dp))
-            ActionLine(stringResource(if (favorite(track)) R.string.cd_unfavorite else R.string.cd_favorite), Icons.Default.Favorite,
-                { menuTrack = null; onAction(track, TrackAction.FAVORITE) }, enabled = !snapshot.offline)
-            ActionLine(stringResource(R.string.play_later), Icons.AutoMirrored.Filled.QueueMusic, { menuTrack = null; onAction(track, TrackAction.PLAY_LATER) })
-            ActionLine(stringResource(if (downloaded(track)) R.string.cd_downloaded else R.string.cd_download),
-                if (downloaded(track)) Icons.Default.DownloadDone else Icons.Default.Download,
-                { menuTrack = null; onAction(track, TrackAction.DOWNLOAD) }, enabled = !downloaded(track))
-            ActionLine(stringResource(R.string.cd_add_to_playlist), Icons.AutoMirrored.Filled.PlaylistAdd, { menuTrack = null; onAction(track, TrackAction.ADD) }, enabled = !snapshot.offline)
-            Spacer(Modifier.height(16.dp))
+    // A change of filters can never leave an old song actionable under a new scope or query.
+    val downloadsFilter = if (onlyDownloaded) downloadedKeys else null
+    val batch by key(source) {
+        produceState<SearchBatch?>(null, index, filters, stats, downloadsFilter) {
+            val search = index ?: return@produceState
+            if (browsing || scopeUnavailable) {
+                value = null
+                return@produceState
+            }
+            val request = filters
+            value = withContext(Dispatchers.Default) {
+                val base = if (request.query.isBlank()) search.all else search.find(request.query)
+                val eligible = if (downloadsFilter != null) base.filter { it.track.cacheKey in downloadsFilter } else base
+                val selected = SmartTracks.select(eligible.map { it.track }, stats, request.mode,
+                    System.currentTimeMillis(), request.seed)
+                val hits = base.associateBy { it.track.cacheKey }
+                SearchBatch(request, downloadsFilter, selected.mapNotNull { hits[it.cacheKey] })
+            }
         }
+    }
+    val currentDownloads by rememberUpdatedState(downloadsFilter)
+    val matches by remember(source) {
+        derivedStateOf { batch?.takeIf { it.filters == filters && it.downloads == currentDownloads }?.songs }
+    }
+    val listening by key(source) {
+        produceState<ListeningOverview?>(null, index, stats) {
+            val search = index ?: return@produceState
+            value = withContext(Dispatchers.Default) { listeningOverview(search, stats) }
+        }
+    }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
+    val colors = MaterialTheme.colorScheme
+    var guide by remember { mutableStateOf(false) }
+    val summary = listening?.let { stringResource(R.string.listening_summary, it.plays, it.minutes) }
+        ?: stringResource(R.string.smart_summary_loading)
+    fun selectMode(mode: SmartLibrary) {
+        keyboard?.hide()
+        smart = mode
+        if (mode == SmartLibrary.RANDOM) randomSeed++
+        if (scroll.canScrollBackward) scroll.requestScrollToItem(0)
+    }
+    fun changeQuery(text: String) {
+        query = text
+        if (scroll.canScrollBackward) scroll.requestScrollToItem(0)
+    }
+    val title = stringResource(if (playlistId == null) R.string.smart_library_title else R.string.playlist_search)
+    val scopeText = when {
+        scopeUnavailable -> stringResource(R.string.library_search_playlist_missing)
+        scopePlaylist != null -> stringResource(R.string.library_search_playlist_scope, playlistName(scopePlaylist))
+        else -> stringResource(R.string.library_search_scope)
+    }
+    // A saved position may be past the placeholder rows while the local index is rebuilt.
+    val initialPosition = remember(playlistId) { scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset }
+    val restoredFilters = remember(playlistId) { filters }
+    val resultsReady by rememberUpdatedState(matches != null)
+    LaunchedEffect(playlistId) {
+        if (!browsing && !scopeUnavailable && initialPosition.first > 0) {
+            snapshotFlow { resultsReady || filters != restoredFilters }.first { it }
+            if (filters == restoredFilters) scroll.requestScrollToItem(initialPosition.first, initialPosition.second)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("library_search")) {
+        val compactHeight = maxHeight < 310.dp
+        val compactWidth = maxWidth < 370.dp || LocalDensity.current.fontScale > 1.15f
+        val modes: @Composable () -> Unit = {
+            ListenSegmentedControl(
+                SmartLibrary.entries.map { stringResource(it.label()) }, smart.ordinal,
+                { selectMode(SmartLibrary.entries[it]) }, Modifier.padding(horizontal = 20.dp),
+                tags = SmartLibrary.entries.map { "smart_${it.name}" },
+            )
+        }
+        LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
+            stickyHeader(key = "search") {
+                Column(Modifier.fillMaxWidth().background(colors.surface).padding(bottom = 3.dp)) {
+                    val downloads: @Composable () -> Unit = {
+                        DownloadSwitch(onlyDownloaded, enabled = !scopeUnavailable, compact = compactHeight || compactWidth) {
+                            onlyDownloaded = it
+                            if (scroll.canScrollBackward) scroll.requestScrollToItem(0)
+                        }
+                    }
+                    if (!compactHeight) DetailHeading(title, { keyboard?.hide(); onBack() }) { downloads() }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = if (compactHeight) 6.dp else 20.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (compactHeight) IconButton(onClick = { keyboard?.hide(); onBack() }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back_to_library))
+                        }
+                        ListenSearchField(query, ::changeQuery,
+                            stringResource(if (playlistId == null) R.string.library_search_hint else R.string.library_search_playlist_hint),
+                            modifier = Modifier.weight(1f).focusRequester(focus).testTag("library_search_input"),
+                            enabled = !scopeUnavailable, onSubmit = { rememberSearch(query) })
+                        if (compactHeight) downloads()
+                    }
+                    if (!compactHeight && !browsing && !scopeUnavailable) {
+                        Spacer(Modifier.height(7.dp))
+                        modes()
+                    }
+                    if (requestFocus && !scopeUnavailable) LaunchedEffect(lifecycle) {
+                        lifecycle.withResumed { focus.requestFocus() }
+                        requestFocus = false
+                    }
+                }
+            }
+            item("scope") {
+                Text(scopeText, Modifier.padding(horizontal = 21.dp, vertical = 10.dp).testTag("library_search_scope"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (scopeUnavailable) colors.error else colors.onSurfaceVariant)
+                if (snapshot.offline) Box(Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp)) {
+                    Notice(stringResource(R.string.library_search_offline))
+                }
+            }
+            if (scopeUnavailable) return@LazyColumn
+            if (browsing) {
+                item("listening") { ListeningCard(summary, listening?.covers.orEmpty(), artwork) { guide = true } }
+                item("collections") {
+                    SmartCollections { mode ->
+                        view.tickHaptic()
+                        selectMode(mode)
+                    }
+                }
+                item("history") {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 10.dp)
+                        .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.search_history), Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.titleMedium)
+                        if (history.isNotEmpty()) TextButton(clearHistory, modifier = Modifier.testTag("search_history_clear")) {
+                            Text(stringResource(R.string.smart_clear_history))
+                        }
+                    }
+                    if (history.isEmpty()) {
+                        Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(MaterialTheme.shapes.large)
+                            .background(colors.surfaceContainer).clickable { focus.requestFocus(); keyboard?.show() }.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.AutoMirrored.Rounded.ManageSearch, null, Modifier.size(27.dp), colors.onSurfaceVariant)
+                            Column {
+                                Text(stringResource(if (playlistId == null) R.string.library_search_start else R.string.playlist_search),
+                                    style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(R.string.smart_history_empty), Modifier.padding(top = 3.dp),
+                                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                itemsIndexed(history, key = { _, previous -> "history:$previous" }) { i, previous ->
+                    Row(Modifier.fillMaxWidth().clickable { changeQuery(previous); rememberSearch(previous) }
+                        .testTag("search_history_$previous").heightIn(min = 52.dp)
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                        Icon(Icons.Rounded.History, null, Modifier.size(21.dp), colors.onSurfaceVariant)
+                        Text(previous, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Rounded.NorthWest, null, Modifier.size(17.dp), colors.onSurfaceVariant)
+                    }
+                    if (i != history.lastIndex) RowDivider(54.dp)
+                }
+            } else {
+                val results = matches.orEmpty()
+                item("filters") {
+                    if (compactHeight) modes()
+                    if (matches == null) {
+                        Text(stringResource(R.string.playback_loading), Modifier.padding(20.dp),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        return@item
+                    }
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 4.dp)
+                        .heightIn(min = 51.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.library_search_results, results.size),
+                                style = MaterialTheme.typography.titleMedium)
+                            Text(summary, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                        if (smart == SmartLibrary.RANDOM) TextButton(onClick = {
+                            view.tickHaptic()
+                            selectMode(SmartLibrary.RANDOM)
+                        }, modifier = Modifier.testTag("smart_shuffle_again")) {
+                            Icon(Icons.Rounded.Refresh, null, Modifier.size(19.dp))
+                            Text(stringResource(R.string.smart_refresh), Modifier.padding(start = 5.dp))
+                        }
+                    }
+                }
+                if (matches != null && results.isEmpty()) item("empty") {
+                    val detail = when {
+                        query.isNotBlank() -> R.string.search_empty_detail
+                        onlyDownloaded -> R.string.smart_empty_download
+                        smart == SmartLibrary.FREQUENT -> R.string.smart_empty_frequent
+                        smart == SmartLibrary.REDISCOVER -> R.string.smart_empty_rediscover
+                        else -> R.string.search_empty_detail
+                    }
+                    EmptyContent(Icons.Rounded.SearchOff, stringResource(R.string.no_tracks_title), stringResource(detail))
+                }
+                itemsIndexed(results, key = { _, hit -> hit.track.cacheKey }, contentType = { _, _ -> "search-hit" }) { i, hit ->
+                    val track = hit.track
+                    val current = currentKey == track.cacheKey
+                    val origins = hit.playlistIds.mapNotNull { id -> snapshot.playlists.firstOrNull { it.id == id } }
+                        .map { playlistName(it) }.joinToString(" · ")
+                    Row(Modifier.fillMaxWidth().clickable {
+                        rememberSearch(query)
+                        keyboard?.hide()
+                        onPlay(results.map { it.track }, track)
+                    }.padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Artwork(artwork(track), Modifier.size(52.dp), track.album.ifBlank { track.title }, 10.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = if (current) colors.primary else colors.onSurface)
+                            Text(trackSubtitle(track), style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
+                            Text(stringResource(R.string.library_search_origins, origins), Modifier.padding(top = 2.dp),
+                                style = MaterialTheme.typography.labelMedium, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis, color = colors.primary)
+                        }
+                        if (current) PlaybackIndicator(isPlaying)
+                        IconButton(onClick = { keyboard?.hide(); menuTrack = track }) {
+                            Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.track_options, track.title))
+                        }
+                    }
+                    if (i != results.lastIndex) RowDivider(84.dp)
+                }
+            }
+        }
+    }
+    if (guide) SmartLibraryGuide { guide = false }
+    menuTrack?.let { track ->
+        TrackActionSheet(track, artwork(track), favorite(track), downloaded(track), snapshot.offline,
+            dismiss = { menuTrack = null }, onAction = onAction)
+    }
+}
+
+private data class SearchFilters(val query: String, val mode: SmartLibrary, val seed: Int, val onlyDownloaded: Boolean)
+
+private data class SearchBatch(val filters: SearchFilters, val downloads: Set<String>?, val songs: List<LibrarySearchHit>)
+
+private data class ListeningOverview(val plays: Long = 0L, val minutes: Long = 0L, val covers: List<Track> = emptyList())
+
+private fun listeningOverview(index: LibrarySearch.Index, stats: List<ListeningStat>): ListeningOverview {
+    val scope = index.all.associateBy { it.track.cacheKey }
+    val local = stats.filter { it.trackKey in scope }
+    val covers = local.sortedByDescending { it.lastPlayedAt }.asSequence()
+        .mapNotNull { scope[it.trackKey]?.track }
+        .distinctBy { it.album.ifBlank { it.cacheKey } }.take(2).toList()
+    return ListeningOverview(local.sumOf { it.plays }, local.sumOf { it.listenedMs } / 60_000, covers)
+}
+
+@Composable
+private fun DownloadSwitch(checked: Boolean, enabled: Boolean, compact: Boolean, onToggle: (Boolean) -> Unit) {
+    val view = LocalView.current
+    val label = stringResource(R.string.search_downloaded)
+    val colors = MaterialTheme.colorScheme
+    val ink = when {
+        !enabled -> colors.onSurface.copy(.38f)
+        checked -> colors.primary
+        else -> colors.onSurfaceVariant
+    }
+    Row(Modifier.testTag("search_downloaded").sizeIn(minHeight = 48.dp, minWidth = 48.dp)
+        .clip(MaterialTheme.shapes.medium)
+        .toggleable(checked, enabled = enabled, role = Role.Checkbox) { view.tickHaptic(); onToggle(it) }
+        .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
+        Icon(if (checked) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+            if (compact) label else null, Modifier.size(if (compact) 23.dp else 18.dp), ink)
+        if (!compact) Text(label, color = ink, style = MaterialTheme.typography.labelLarge)
     }
 }

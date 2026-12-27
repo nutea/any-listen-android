@@ -1,5 +1,6 @@
 package io.github.nutea.anylisten.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -7,11 +8,13 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -22,6 +25,7 @@ import androidx.compose.ui.zIndex
 import io.github.nutea.anylisten.R
 import io.github.nutea.anylisten.core.model.QueueSections
 import io.github.nutea.anylisten.core.model.Track
+import io.github.nutea.anylisten.ui.tickHaptic
 import kotlinx.coroutines.delay
 
 internal class QueueDrag(private val list: LazyListState) {
@@ -49,12 +53,17 @@ internal class QueueDrag(private val list: LazyListState) {
         val scroll = when { center < top -> -12f; center > bottom -> 12f; else -> 0f }
         if (scroll != 0f) { list.scroll { scrollBy(scroll) }; moveUnderPointer() }
     }
-    fun Modifier.rowModifier(trackKey: String): Modifier = this.zIndex(if (key == trackKey) 1f else 0f).graphicsLayer {
-        translationY = if (key == trackKey) {
+    @Composable
+    fun Modifier.rowModifier(trackKey: String): Modifier {
+        if (key != trackKey) return this
+        val corners = MaterialTheme.shapes.medium
+        return zIndex(1f).graphicsLayer {
             val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == trackKey }
-            item?.let { center - it.offset - it.size / 2f } ?: 0f
-        } else 0f
-        alpha = if (key == trackKey) .88f else 1f
+            translationY = item?.let { center - it.offset - it.size / 2f } ?: 0f
+            shape = corners
+            clip = true
+            shadowElevation = 10.dp.toPx()
+        }.background(MaterialTheme.colorScheme.surfaceContainer)
     }
 }
 
@@ -68,6 +77,7 @@ internal fun rememberQueueDrag(list: LazyListState, sections: QueueSections, mov
 
 @Composable
 internal fun QueueDragHandle(drag: QueueDrag, track: Track, group: List<Track>) {
+    val view = LocalView.current
     val index = group.indexOfFirst { it.cacheKey == track.cacheKey }
     val up = stringResource(R.string.queue_move_up)
     val down = stringResource(R.string.queue_move_down)
@@ -77,10 +87,10 @@ internal fun QueueDragHandle(drag: QueueDrag, track: Track, group: List<Track>) 
             if (index < group.lastIndex) add(CustomAccessibilityAction(down) { drag.move(track.cacheKey, group[index + 1].cacheKey); true })
         }
     }.pointerInput(track.cacheKey) {
-        detectDragGesturesAfterLongPress(onDragStart = { drag.start(track.cacheKey) },
+        detectDragGesturesAfterLongPress(onDragStart = { drag.start(track.cacheKey); view.tickHaptic() },
             onDragEnd = drag::stop, onDragCancel = drag::stop,
             onDrag = { change, amount -> change.consume(); drag.drag(amount.y) })
     }, contentAlignment = Alignment.Center) {
-        Icon(Icons.Default.DragHandle, stringResource(R.string.queue_reorder_track, track.title))
+        Icon(Icons.Default.DragHandle, stringResource(R.string.queue_reorder_track, track.title), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

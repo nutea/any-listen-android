@@ -2,7 +2,11 @@ package io.github.nutea.anylisten.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -67,27 +71,37 @@ internal fun LyricRepairSheet(track: Track, actions: LyricRepairActions, offline
         }
     }
     ModalBottomSheet(onDismissRequest = { if (!working) dismiss() },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 8.dp).testTag("lyric_repair_sheet"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            .padding(horizontal = 20.dp, vertical = 8.dp).testTag("lyric_repair_sheet"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             key("heading") {
-                Column {
-                    Text(stringResource(R.string.lyric_repair), style = MaterialTheme.typography.titleLarge)
-                    Text(track.title + " · " + track.artist, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(stringResource(R.string.lyric_repair_scope), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.lyric_repair), style = MaterialTheme.typography.titleLarge)
+                        Text(track.title + " · " + track.artist, style = MaterialTheme.typography.bodySmall,
+                            overflow = TextOverflow.Ellipsis, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = dismiss, enabled = !working) {
+                        Icon(Icons.Rounded.Close, stringResource(R.string.close_panel))
+                    }
                 }
+                Text(stringResource(R.string.lyric_repair_scope), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (working) key("progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if (error) key("error") { Text(stringResource(R.string.lyric_repair_failed), color = MaterialTheme.colorScheme.error) }
             applied?.let { key("status") { Text(stringResource(it), color = MaterialTheme.colorScheme.primary) } }
             key("import") {
-                OutlinedButton({ importer.launch(arrayOf("*/*")) }, enabled = !working,
-                    modifier = Modifier.fillMaxWidth().testTag("lyric_import")) { Text(stringResource(R.string.lyric_import_lrc)) }
+                FilledTonalButton({ importer.launch(arrayOf("*/*")) }, enabled = !working,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("lyric_import")) {
+                    Icon(Icons.Rounded.UploadFile, null, Modifier.size(19.dp))
+                    Text(stringResource(R.string.lyric_import_lrc), Modifier.padding(start = 8.dp))
+                }
             }
             if (!offline) {
-                key("name") { OutlinedTextField(name, { name = it.take(200) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.lyric_search_title)) }, singleLine = true, enabled = !working) }
-                key("artist") { OutlinedTextField(artist, { artist = it.take(200) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.lyric_search_artist)) }, singleLine = true, enabled = !working) }
+                key("name") { OutlinedTextField(name, { name = it.take(200) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.lyric_search_title)) }, shape = MaterialTheme.shapes.medium, singleLine = true, enabled = !working) }
+                key("artist") { OutlinedTextField(artist, { artist = it.take(200) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.lyric_search_artist)) }, shape = MaterialTheme.shapes.medium, singleLine = true, enabled = !working) }
                 key("sources") {
                     Column {
                         if (sources.isEmpty() && !working) Text(stringResource(R.string.lyric_sources_empty), style = MaterialTheme.typography.bodySmall)
@@ -105,15 +119,25 @@ internal fun LyricRepairSheet(track: Track, actions: LyricRepairActions, offline
             if (searched && candidates.isEmpty() && !working) key("no-results") { Text(stringResource(R.string.lyric_candidates_empty), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             candidates.forEach { candidate ->
                 key("candidate_${candidate.id}") {
-                Surface(Modifier.fillMaxWidth().clickable(enabled = !working) { run { preview = actions.service.detail(candidate) } },
-                    shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Column(Modifier.padding(14.dp)) { Text(candidate.title); Text(candidate.artist, style = MaterialTheme.typography.bodySmall) }
-                }
+                    Surface(onClick = { run { preview = actions.service.detail(candidate) } }, enabled = !working,
+                        modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.Lyrics, null, tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f)) {
+                                Text(candidate.title, style = MaterialTheme.typography.titleSmall)
+                                Text(candidate.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
             preview?.let { lyrics ->
                 key("preview-title") { Text(stringResource(R.string.lyric_preview), style = MaterialTheme.typography.titleMedium) }
-                key("preview") { Text(lyrics.lines.take(10).joinToString("\n") { it.text }.ifBlank { lyrics.raw.take(2000) }, Modifier.testTag("lyric_preview"), style = MaterialTheme.typography.bodyMedium) }
+                key("preview") { Text(lyrics.lines.take(10).joinToString("\n") { it.text }.ifBlank { lyrics.raw.take(2000) }, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.medium)
+                    .padding(16.dp).testTag("lyric_preview"), style = MaterialTheme.typography.bodyLarge) }
                 key("apply-local") {
                     Button({ run { actions.apply(lyrics, false); local = true; applied = R.string.lyric_applied_local } }, enabled = !working && lyrics.raw.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().testTag("lyric_apply_local")) { Text(stringResource(R.string.lyric_apply_local)) }

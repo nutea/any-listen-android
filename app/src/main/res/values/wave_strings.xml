@@ -1,0 +1,8 @@
+<resources>
+    <string name="player_style_silk">Silk ribbons</string>
+    <string name="player_style_silk_detail">Iridescent folds billow with the music</string>
+    <string name="player_style_vinyl">Vinyl</string>
+    <string name="player_style_vinyl_detail">Light ripples across a spinning record</string>
+    <string name="player_style_echo">Echo trails</string>
+    <string name="player_style_echo_detail">Sound traces the edges of the cover</string>
+</resources>

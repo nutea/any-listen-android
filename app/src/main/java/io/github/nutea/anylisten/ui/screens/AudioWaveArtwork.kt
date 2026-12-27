@@ -1,21 +1,21 @@
 package io.github.nutea.anylisten.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.core.graphics.withTranslation
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -24,7 +24,9 @@ import io.github.nutea.anylisten.R
 import io.github.nutea.anylisten.core.model.PlayerStyle
 import io.github.nutea.anylisten.core.playback.AudioWaveSignal
 import kotlinx.coroutines.isActive
-import kotlin.math.*
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
 
 internal fun playerStyleName(style: PlayerStyle): Int = when (style) {
     PlayerStyle.CLASSIC -> R.string.player_style_classic
@@ -32,6 +34,9 @@ internal fun playerStyleName(style: PlayerStyle): Int = when (style) {
     PlayerStyle.COSMIC_DUST -> R.string.player_style_dust
     PlayerStyle.PULSE_PARTICLES -> R.string.player_style_particles
     PlayerStyle.CRYSTAL_WAVE -> R.string.player_style_crystal
+    PlayerStyle.SILK_RIBBON -> R.string.player_style_silk
+    PlayerStyle.VINYL -> R.string.player_style_vinyl
+    PlayerStyle.ECHO_ARCS -> R.string.player_style_echo
 }
 
 internal fun playerStyleDetail(style: PlayerStyle): Int = when (style) {
@@ -40,16 +45,66 @@ internal fun playerStyleDetail(style: PlayerStyle): Int = when (style) {
     PlayerStyle.COSMIC_DUST -> R.string.player_style_dust_detail
     PlayerStyle.PULSE_PARTICLES -> R.string.player_style_particles_detail
     PlayerStyle.CRYSTAL_WAVE -> R.string.player_style_crystal_detail
+    PlayerStyle.SILK_RIBBON -> R.string.player_style_silk_detail
+    PlayerStyle.VINYL -> R.string.player_style_vinyl_detail
+    PlayerStyle.ECHO_ARCS -> R.string.player_style_echo_detail
 }
 
-private data class WaveFrame(val seconds: Float = 0f, val level: Float = 0f, val peak: Float = 0f)
+internal const val TURN = 2f * PI.toFloat()
+
+/**
+ * One clock for the art layer and the canvas. The main thread advances the envelopes and
+ * sample trail before publishing the phase. Draw callbacks observe that single state value.
+ */
+internal class WaveMotion(
+    preview: Boolean = false,
+    clock: MutableFloatState = mutableFloatStateOf(if (preview) .41f else 0f),
+) {
+    var phase by clock
+        private set
+    var level = if (preview) .64f else 0f
+        private set
+    var peak = if (preview) .87f else 0f
+        private set
+    var pulse = if (preview) .46f else 0f
+        private set
+
+    // Recent amplitude, not an FFT. The fixed time step keeps the trail speed independent of Hz.
+    private val trail = FloatArray(40) { if (preview) .51f + .32f * sin(it * .55f) + .15f * sin(it * 1.3f) else 0f }
+    private var start = 0
+    private var elapsed = 0f
+
+    fun advance(dt: Float, sample: AudioWaveSignal.Sample) {
+        val previous = level
+        level += (sample.level - level) * (1f - exp(-dt * if (sample.level > level) 22f else 5f))
+        peak += (sample.peak - peak) * (1f - exp(-dt * if (sample.peak > peak) 34f else 8f))
+        pulse = maxOf(pulse * exp(-6f * dt), ((sample.level - previous) * 2.6f).coerceIn(0f, 1f))
+        elapsed += dt
+        while (elapsed >= .025f) {
+            elapsed -= .025f
+            start = (start + trail.lastIndex) % trail.size
+            trail[start] = .72f * level + .28f * peak
+        }
+        phase = (phase + dt * (TURN / 48f)) % TURN
+    }
+
+    fun echo(distance: Float): Float {
+        val index = (distance * (trail.size - 2) - elapsed / .025f).coerceAtLeast(0f)
+        val lower = index.toInt()
+        val a = trail[(start + lower) % trail.size]
+        val b = trail[(start + lower + 1) % trail.size]
+        return a + (b - a) * (index - lower)
+    }
+}
 
 @Composable
-private fun rememberWaveFrame(active: Boolean, signal: () -> AudioWaveSignal.Sample): State<WaveFrame> {
-    val frame = remember { mutableStateOf(WaveFrame()) }
+private fun rememberWaveMotion(active: Boolean, trackKey: String?, signal: () -> AudioWaveSignal.Sample): WaveMotion {
+    // Preserve orientation across tracks, but never draw another song's levels or history.
+    val clock = remember { mutableFloatStateOf(0f) }
+    val motion = remember(trackKey) { WaveMotion(clock = clock) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestSignal by rememberUpdatedState(signal)
-    LaunchedEffect(active, lifecycle) {
+    LaunchedEffect(active, lifecycle, motion) {
         if (!active) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             AudioWaveSignal.acquire()
@@ -57,100 +112,54 @@ private fun rememberWaveFrame(active: Boolean, signal: () -> AudioWaveSignal.Sam
                 var previous = 0L
                 while (isActive) withFrameNanos { now ->
                     if (previous == 0L) previous = now
-                    if (now - previous >= 32_000_000L) {
-                        val delta = ((now - previous) / 1_000_000_000f).coerceAtMost(.1f)
+                    val elapsed = now - previous
+                    // Follow vsync up to ~60 Hz. Never fast-forward across a stall or pause.
+                    if (elapsed >= 16_000_000L) {
                         previous = now
-                        val sample = latestSignal()
-                        val before = frame.value
-                        val smoothing = 1f - exp(-delta * if (sample.level > before.level) 16f else 5f)
-                        frame.value = WaveFrame((before.seconds + delta) % 3600f,
-                            before.level + (sample.level - before.level) * smoothing,
-                            before.peak + (sample.peak - before.peak) * smoothing)
+                        motion.advance((elapsed / 1_000_000_000f).coerceAtMost(.1f), latestSignal())
                     }
                 }
             } finally { AudioWaveSignal.release() }
         }
     }
-    return frame
+    return motion
 }
 
-/** All frame reads are in draw/layer blocks, so animation does not recompose the player. */
 @Composable
 internal fun AudioWaveArtwork(image: Any?, style: PlayerStyle, palette: PlayerPalette, active: Boolean,
-    modifier: Modifier = Modifier, signal: () -> AudioWaveSignal.Sample = { AudioWaveSignal.current() }) {
-    val frame = rememberWaveFrame(active, signal)
-    val dust = remember {
-        val random = kotlin.random.Random(8471)
-        List(1800) { floatArrayOf(random.nextFloat() * (2f * PI.toFloat()), random.nextFloat(), random.nextFloat()) }
-    }
-    val glow = lerp(palette.bottom, Color.White, .7f)
-    Box(modifier.testTag("audio_wave_${style.name}"), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val f = frame.value
-            val unit = size.minDimension
-            val radius = unit * .35f
-            fun point(angle: Float, distance: Float) = center + Offset(cos(angle) * distance, sin(angle) * distance)
-            fun wave(angle: Float) = (sin(angle * 5f + f.seconds * 1.7f) * .5f +
-                sin(angle * 9f - f.seconds * 2.3f) * .3f + sin(angle * 3f + f.seconds) * .2f).absoluteValue
-            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .13f + f.level * .12f), Color.Transparent),
-                center, unit * .49f), unit * .49f)
-            drawCircle(glow.copy(alpha = .18f), radius + unit * .012f, style = Stroke(unit * .003f))
-            when (style) {
-                PlayerStyle.COSMIC_DUST -> dust.forEach { seed ->
-                    val angle = seed[0] + f.seconds * (.035f + seed[2] * .025f)
-                    val spread = seed[1].pow(2) * (.055f + f.level * .07f)
-                    val distance = radius + unit * (.016f + spread + wave(angle) * f.level * .015f)
-                    val twinkle = .55f + .45f * sin(f.seconds * 1.4f + seed[0] * 7f + seed[2] * 30f).absoluteValue
-                    drawCircle(glow.copy(alpha = ((1f - seed[1]) * twinkle * .75f).coerceIn(0f, 1f)),
-                        unit * (.0008f + seed[2] * .0017f), point(angle, distance))
-                }
-                PlayerStyle.PULSE_PARTICLES -> {
-                    for (i in 0 until 144) {
-                        val angle = i * (2f * PI.toFloat() / 144f)
-                        val distance = radius + unit * (.025f + wave(angle) * f.level * .07f)
-                        drawCircle(glow.copy(alpha = .65f + f.level * .3f), unit * (.0025f + f.level * .0015f), point(angle, distance))
-                    }
-                    dust.take(90).forEach { seed ->
-                        val travel = (f.seconds * .5f + seed[1]) % 1f
-                        val angle = seed[0]
-                        drawCircle(glow.copy(alpha = (1f - travel) * f.peak * .55f),
-                            unit * .002f, point(angle, radius + unit * (.03f + travel * .11f)))
-                    }
-                }
-                PlayerStyle.CRYSTAL_WAVE -> {
-                    repeat(2) { layer ->
-                        val path = Path()
-                        for (i in 0..128) {
-                            val angle = i % 128 * (2f * PI.toFloat() / 128f)
-                            val teeth = if (i % 2 == 0) 1f else .16f
-                            val distance = radius + unit * (.025f + wave(angle + layer) * teeth * (.012f + f.level * .08f))
-                            val p = point(angle + layer * .026f, distance)
-                            if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
-                        }
-                        path.close()
-                        drawPath(path, glow.copy(alpha = if (layer == 0) .7f else .3f), style = Stroke(unit * .002f))
-                    }
-                    dust.take(22).forEach { seed ->
-                        val angle = seed[0] + f.seconds * .045f
-                        val distance = radius + unit * (.065f + seed[1] * .065f + f.level * .025f)
-                        val p = point(angle, distance)
-                        val edge = unit * (.014f + seed[2] * .018f)
-                        val path = Path()
-                        repeat(3) { j ->
-                            val a = angle + j * (2f * PI.toFloat() / 3f) + f.seconds * .14f
-                            val vertex = p + Offset(cos(a), sin(a)) * edge
-                            if (j == 0) path.moveTo(vertex.x, vertex.y) else path.lineTo(vertex.x, vertex.y)
-                        }
-                        path.close()
-                        drawPath(path, glow.copy(alpha = .07f + f.level * .19f), style = Stroke(unit * .0015f))
-                    }
-                }
-                else -> Unit
-            }
+    modifier: Modifier = Modifier, trackKey: String? = null, signal: () -> AudioWaveSignal.Sample = { AudioWaveSignal.current() }) {
+    WaveArtwork(image, style, palette, rememberWaveMotion(active, trackKey, signal), preview = false,
+        modifier = modifier.testTag("audio_wave_${style.name}"))
+}
+
+/** The chooser uses the real renderer at a fixed phase, without a lifecycle or PCM subscription. */
+@Composable
+internal fun WaveStylePreview(image: Any?, style: PlayerStyle, palette: PlayerPalette, modifier: Modifier = Modifier) {
+    WaveArtwork(image, style, palette, remember { WaveMotion(preview = true) }, preview = true, modifier)
+}
+
+@Composable
+private fun WaveArtwork(image: Any?, style: PlayerStyle, palette: PlayerPalette, motion: WaveMotion,
+    preview: Boolean, modifier: Modifier) {
+    val painter = remember(style, palette, preview) { wavePainter(style, palette, preview) }
+    val shape = if (painter.cornerPercent == 50) CircleShape else RoundedCornerShape(painter.cornerPercent)
+    // Isolate this redraw from the pager, song details and transport controls.
+    Box(modifier.graphicsLayer().drawBehind {
+        val phase = motion.phase
+        val canvas = drawContext.canvas.nativeCanvas
+        val scale = size.minDimension / 1000f
+        canvas.withTranslation(center.x, center.y) {
+            scale(scale, scale)
+            painter.draw(this, phase, motion)
         }
-        Box(Modifier.fillMaxSize(.68f).graphicsLayer { rotationZ = frame.value.seconds * 7f }
-            .clip(CircleShape).background(palette.top)) {
-            Image(painterResource(R.drawable.cover_default_track), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }, contentAlignment = Alignment.Center) {
+        val rotate = !preview && painter.rotationDegrees != 0f
+        Box(Modifier.fillMaxSize(painter.coverFraction).graphicsLayer {
+            rotationZ = if (rotate) motion.phase / TURN * painter.rotationDegrees else 0f
+        }.clip(shape)) {
+            // The record already draws its own central label. Avoid a second record inside it.
+            if (style != PlayerStyle.VINYL) Image(painterResource(R.drawable.cover_default_track), null,
+                Modifier.fillMaxSize().background(palette.top), contentScale = ContentScale.Crop)
             if (image != null) AsyncImage(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
     }

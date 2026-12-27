@@ -24,10 +24,9 @@ internal fun PlaybackIndicator(isPlaying: Boolean) {
     val animate = isPlaying && rememberMotionEnabled()
     val phase = if (animate) {
         val transition = rememberInfiniteTransition(label = "playing bars")
-        val value by transition.animateFloat(0f, (Math.PI * 2).toFloat(),
-            infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "bar phase")
-        value
-    } else 0f
+        transition.animateFloat(0f, (Math.PI * 2).toFloat(),
+            infiniteRepeatable(tween(1750, easing = LinearEasing)), label = "bar phase")
+    } else null
     val color = MaterialTheme.colorScheme.primary
     val label = stringResource(R.string.queue_now_playing)
     val status = stringResource(if (isPlaying) R.string.indicator_playing else R.string.indicator_paused)
@@ -35,11 +34,15 @@ internal fun PlaybackIndicator(isPlaying: Boolean) {
         contentDescription = label; stateDescription = status
     }) {
         val width = size.width / 7f
+        val t = phase?.value
         repeat(4) { index ->
-            val ratio = if (animate) .25f + .75f * ((sin(phase + index * 1.7f) + 1f) / 2f)
-                else listOf(.35f, .7f, .5f, .3f)[index]
+            val ratio = if (t == null) pausedBars[index] else {
+                .58f + .25f * sin(t * 2f + index * 1.7f) + .15f * sin(t * 3f - index * 1.2f)
+            }
             val height = size.height * ratio
             drawRoundRect(color, Offset(index * width * 2, size.height - height), Size(width, height), CornerRadius(width / 2))
         }
     }
 }
+
+private val pausedBars = floatArrayOf(.35f, .7f, .5f, .3f)

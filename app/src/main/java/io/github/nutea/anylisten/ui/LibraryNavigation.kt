@@ -5,7 +5,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Surface
 import androidx.compose.ui.draw.clipToBounds
 import androidx.navigation.compose.composable
@@ -25,7 +27,7 @@ private val PageEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 const val PLAYLIST_SEARCH_ROUTE = "search/playlist/{playlistId}"
 fun librarySearchRoute(playlistId: String? = null): String =
     if (playlistId == null) "search" else "search/playlist/${android.net.Uri.encode(playlistId)}"
-fun isLibrarySearchRoute(route: String?): Boolean = route == "search" || route?.startsWith("search/playlist/") == true
+fun isLibrarySearchRoute(route: String?): Boolean = route == "search" || route == "smart" || route?.startsWith("search/playlist/") == true
 
 /** Paired opaque pages move edge-to-edge, without fading text through each other. */
 @Composable
@@ -51,9 +53,15 @@ fun LibraryNavHost(nav: NavHostController, modifier: Modifier = Modifier,
         }, builder = builder)
 }
 
+// The player owns its safe area. Other destinations keep their page insets while it slides over them.
+internal val LocalLibraryPadding = compositionLocalOf<PaddingValues> { PaddingValues(0.dp) }
+
 fun NavGraphBuilder.libraryPage(route: String, content: @Composable (NavBackStackEntry) -> Unit) {
     composable(route) { entry ->
-        Surface(Modifier.fillMaxSize().graphicsLayer()) { content(entry) }
+        val padding = LocalLibraryPadding.current
+        Surface(Modifier.fillMaxSize().graphicsLayer()) {
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) { content(entry) }
+        }
     }
 }
 

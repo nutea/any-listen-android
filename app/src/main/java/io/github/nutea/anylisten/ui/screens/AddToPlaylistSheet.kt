@@ -3,7 +3,7 @@ package io.github.nutea.anylisten.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -23,7 +23,7 @@ import io.github.nutea.anylisten.core.model.Playlist
 fun AddToPlaylistSheet(playlists: List<Playlist>, selectedCount: Int,
     artwork: (Playlist) -> String?, onSelect: (Playlist) -> Unit, onDismiss: () -> Unit,
     moving: Boolean = false, duplicates: (Playlist) -> Int = { 0 }) {
-    ModalBottomSheet(onDismissRequest = onDismiss,
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).testTag("add_playlist_sheet")) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 16.dp),
@@ -44,7 +44,7 @@ fun AddToPlaylistSheet(playlists: List<Playlist>, selectedCount: Int,
                     Text(stringResource(R.string.no_playlist_targets), Modifier.padding(24.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                items(playlists, key = { it.id }) { playlist ->
+                itemsIndexed(playlists, key = { _, playlist -> playlist.id }) { i, playlist ->
                     Row(Modifier.fillMaxWidth().testTag("add_playlist_${playlist.id}")
                         .clickable { onSelect(playlist) }.padding(horizontal = 20.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -61,6 +61,7 @@ fun AddToPlaylistSheet(playlists: List<Playlist>, selectedCount: Int,
                         }
                         Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if (i != playlists.lastIndex) RowDivider(90.dp)
                 }
             }
         }

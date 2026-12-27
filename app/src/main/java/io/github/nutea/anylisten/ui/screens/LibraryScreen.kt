@@ -1,7 +1,13 @@
 package io.github.nutea.anylisten.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
@@ -9,14 +15,10 @@ import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import io.github.nutea.anylisten.ui.rememberMotionEnabled
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -117,6 +119,7 @@ fun LibraryContent(
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val scope = rememberCoroutineScope()
     val motion = rememberMotionEnabled()
+    val pinned by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
     var locatedKey by remember { mutableStateOf<String?>(null) }
     var locateJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val currentIndex = remember(state.filtered, currentKey) { state.filtered.indexOfFirst { it.cacheKey == currentKey } }
@@ -132,24 +135,24 @@ fun LibraryContent(
     LazyColumn(Modifier.fillMaxSize().testTag("song_list"), state = listState,
         contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
-            Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (onBack != null) IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back_to_library))
-                    }
-                    Text(state.selected?.let { playlistName(it) }.orEmpty(), Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column {
+                val name = state.selected?.let { playlistName(it) }.orEmpty()
+                val tools: @Composable RowScope.() -> Unit = {
                     if (state.selected?.canManage == true) IconButton(onClick = onManageTracks,
                         enabled = !state.snapshot.offline && !state.playlistBusy, modifier = Modifier.testTag("playlist_tools_button")) {
                         Icon(Icons.Default.EditNote, stringResource(R.string.playlist_tools))
                     }
                     IconButton(onClick = onSearch) {
-                        Icon(Icons.Default.Search, stringResource(R.string.show_search))
+                        Icon(Icons.Rounded.Search, stringResource(R.string.show_search))
                     }
                 }
-                if (state.snapshot.offline) Box(Modifier.padding(top = 8.dp, end = 8.dp)) { Notice(stringResource(R.string.offline_banner)) }
-                state.playlistError?.let { Notice(it, error = true) }
-                state.error?.let { Box(Modifier.padding(top = 8.dp, end = 8.dp)) { Notice(it, error = true) } }
+                if (onBack == null) PageHeading(name, actions = tools)
+                else DetailHeading(name, onBack, actions = tools)
+                Column(Modifier.padding(horizontal = 20.dp)) {
+                    if (state.snapshot.offline) Notice(stringResource(R.string.offline_banner))
+                    state.playlistError?.let { Notice(it, error = true) }
+                    state.error?.let { Notice(it, error = true) }
+                }
             }
         }
         if (state.snapshot.playlists.isEmpty()) {
@@ -157,73 +160,91 @@ fun LibraryContent(
         } else {
             stickyHeader {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    if (selecting) stringResource(R.string.selection_count, selectedTracks.size, state.filtered.size)
-                                    else state.selected?.let { playlistName(it) }.orEmpty(),
-                                    style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    if (selecting) stringResource(R.string.selection_scope)
-                                    else stringResource(R.string.track_count, state.filtered.size),
-                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (!selecting) IconButton(onClick = {
-                                if (currentIndex >= 0) {
-                                    locateJob?.cancel()
-                                    locateJob = scope.launch {
-                                        hapticView.tickHaptic()
-                                        val offset = -listState.layoutInfo.viewportSize.height / 3
-                                        // The title and pinned toolbar precede the track rows.
-                                        if (motion) listState.animateScrollToItem(currentIndex + 2, offset)
-                                        else listState.scrollToItem(currentIndex + 2, offset)
-                                        locatedKey = currentKey
-                                        delay(1600)
-                                        locatedKey = null
+                    Column(Modifier.padding(start = 20.dp, end = 8.dp, top = 3.dp, bottom = 4.dp)) {
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val hasRoomForIcon = maxWidth >= 340.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.2f
+                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (selecting) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(stringResource(R.string.selection_count, selectedTracks.size, state.filtered.size),
+                                            style = MaterialTheme.typography.titleSmall)
+                                        Text(stringResource(R.string.selection_scope), style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                } else {
+                                    val playlist = state.selected
+                                    val id = playlist?.id
+                                    if (hasRoomForIcon && !pinned && id != null && id in listOf("default", "love", "last_played")) {
+                                        CollectionArtwork(id, Modifier.size(36.dp))
+                                        Spacer(Modifier.width(10.dp))
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        if (pinned && playlist != null) {
+                                            Text(playlistName(playlist), style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        Text(stringResource(R.string.track_count, state.filtered.size),
+                                            style = if (pinned) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
-                            }, enabled = currentIndex >= 0) {
-                                Icon(Icons.Default.MyLocation, stringResource(R.string.locate_current_track))
-                            }
-                            Box {
-                                IconButton(onClick = { sortMenu = true }) {
-                                    Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.sort_tracks))
+                                if (!selecting) IconButton(onClick = {
+                                    if (currentIndex >= 0) {
+                                        locateJob?.cancel()
+                                        locateJob = scope.launch {
+                                            hapticView.tickHaptic()
+                                            val offset = -listState.layoutInfo.viewportSize.height / 3
+                                            // The title and pinned toolbar precede the track rows.
+                                            if (motion) listState.animateScrollToItem(currentIndex + 2, offset)
+                                            else listState.scrollToItem(currentIndex + 2, offset)
+                                            locatedKey = currentKey
+                                            delay(1600)
+                                            locatedKey = null
+                                        }
+                                    }
+                                }, enabled = currentIndex >= 0) {
+                                    Icon(Icons.Default.MyLocation, stringResource(R.string.locate_current_track))
                                 }
-                                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                                    Text(stringResource(R.string.sort_local_only), style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                                    sortFields(state.selected?.id).forEach { field ->
-                                        DropdownMenuItem(
-                                            text = { Text(sortLabel(field, state.sort == field, state.sortAscending)) },
-                                            onClick = { onSort(field); sortMenu = false },
-                                        )
+                                Box {
+                                    IconButton(onClick = { sortMenu = true }) {
+                                        Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.sort_tracks))
+                                    }
+                                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                        Text(stringResource(R.string.sort_local_only), style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                        sortFields(state.selected?.id).forEach { field ->
+                                            DropdownMenuItem(
+                                                text = { Text(sortLabel(field, state.sort == field, state.sortAscending)) },
+                                                onClick = { onSort(field); sortMenu = false },
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                            if (selecting) {
-                                val pending = selectedTracks.filterNot(downloaded)
-                                val allDownloaded = selectedTracks.isNotEmpty() && pending.isEmpty()
-                                IconButton(onClick = { onBatch(pending, TrackAction.DOWNLOAD); exitSelect() }, enabled = pending.isNotEmpty()) {
-                                    Icon(if (allDownloaded) Icons.Default.DownloadDone else Icons.Default.Download,
-                                        stringResource(if (allDownloaded) R.string.cd_downloaded else R.string.cd_download))
-                                }
-                                IconButton(onClick = { exitSelect() }) {
-                                    Icon(Icons.Default.Close, stringResource(R.string.clear_selection))
-                                }
-                            } else {
-                                val allDownloaded = state.filtered.isNotEmpty() && state.filtered.all(downloaded)
-                                IconButton(onClick = onDownloadAll, enabled = state.filtered.isNotEmpty() && !allDownloaded) {
-                                    Icon(if (allDownloaded) Icons.Default.DownloadDone else Icons.Default.Download,
-                                        stringResource(if (allDownloaded) R.string.cd_downloaded else R.string.download_all))
-                                }
-                                IconButton(onClick = onPlayAll, enabled = state.filtered.isNotEmpty()) {
-                                    Icon(Icons.Default.PlayArrow, stringResource(R.string.play_all), tint = MaterialTheme.colorScheme.primary)
+                                if (selecting) {
+                                    val pending = selectedTracks.filterNot(downloaded)
+                                    val allDownloaded = selectedTracks.isNotEmpty() && pending.isEmpty()
+                                    IconButton(onClick = { onBatch(pending, TrackAction.DOWNLOAD); exitSelect() }, enabled = pending.isNotEmpty()) {
+                                        Icon(if (allDownloaded) Icons.Default.DownloadDone else Icons.Default.Download,
+                                            stringResource(if (allDownloaded) R.string.cd_downloaded else R.string.cd_download))
+                                    }
+                                    IconButton(onClick = { exitSelect() }) {
+                                        Icon(Icons.Default.Close, stringResource(R.string.clear_selection))
+                                    }
+                                } else {
+                                    val allDownloaded = state.filtered.isNotEmpty() && state.filtered.all(downloaded)
+                                    IconButton(onClick = onDownloadAll, enabled = state.filtered.isNotEmpty() && !allDownloaded) {
+                                        Icon(if (allDownloaded) Icons.Default.DownloadDone else Icons.Default.Download,
+                                            stringResource(if (allDownloaded) R.string.cd_downloaded else R.string.download_all))
+                                    }
+                                    FilledIconButton(onClick = onPlayAll, enabled = state.filtered.isNotEmpty()) {
+                                        Icon(Icons.Rounded.PlayArrow, stringResource(R.string.play_all), Modifier.size(25.dp))
+                                    }
                                 }
                             }
                         }
                         if (selecting) {
-                            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 TextButton(onClick = { onBatch(selectedTracks, TrackAction.ADD); exitSelect() },
                                     enabled = selectedTracks.isNotEmpty() && !state.snapshot.offline) {
                                     Text(stringResource(R.string.cd_add_to_playlist))
@@ -259,12 +280,17 @@ fun LibraryContent(
                     ),
                 )
             }
-            items(state.filtered, key = { it.cacheKey }, contentType = { "track" }) { track ->
+            itemsIndexed(state.filtered, key = { _, track -> track.cacheKey }, contentType = { _, _ -> "track" }) { index, track ->
                 val selected = track.cacheKey == currentKey
                 val checked = track.cacheKey in selectedKeys
-                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("song_${track.cacheKey}")
-                    .background(if (track.cacheKey == locatedKey) MaterialTheme.colorScheme.primaryContainer
-                        else if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .25f) else Color.Transparent)
+                val active = if (selecting) checked else selected
+                val highlight by animateColorAsState(when {
+                    track.cacheKey == locatedKey -> MaterialTheme.colorScheme.primaryContainer
+                    active -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = .46f)
+                    else -> Color.Transparent
+                }, tween(if (motion) 190 else 0), label = "highlight track")
+                Row(Modifier.fillMaxWidth().heightIn(min = 65.dp).testTag("song_${track.cacheKey}")
+                    .semantics { this.selected = active }.background(highlight)
                     .combinedClickable(
                         onClick = {
                             if (selecting) {
@@ -278,55 +304,31 @@ fun LibraryContent(
                             selectedKeys = selectedKeys + track.cacheKey
                         },
                     )
-                    .padding(start = 16.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    .padding(start = if (selecting) 6.dp else 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (selecting) {
                         Checkbox(checked = checked, onCheckedChange = {
                             selectedKeys = if (it) selectedKeys + track.cacheKey else selectedKeys - track.cacheKey
                         })
                     }
-                    Artwork(artwork(track), Modifier.size(46.dp), seed = track.album.ifBlank { track.title }, radius = 8.dp)
+                    Artwork(artwork(track), Modifier.size(48.dp), seed = track.album.ifBlank { track.title }, radius = 10.dp)
                     Column(Modifier.weight(1f)) {
                         Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                        Text(trackSubtitle(track), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(trackSubtitle(track), Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (selected) PlaybackIndicator(isPlaying)
-                    if (!selecting) IconButton(onClick = { menuTrack = track }) { Icon(Icons.Default.MoreHoriz, stringResource(R.string.track_options, track.title)) }
+                    if (!selecting) IconButton(onClick = { menuTrack = track }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.track_options, track.title)) }
                 }
+                if (index != state.filtered.lastIndex) RowDivider(if (selecting) 126.dp else 80.dp)
             }
         }
     }
     menuTrack?.let { track ->
-        ModalBottomSheet(onDismissRequest = { menuTrack = null }) {
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Artwork(artwork(track), Modifier.size(48.dp), seed = track.album)
-                TrackHeading(track.title, trackSubtitle(track), Modifier.weight(1f))
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            ActionLine(stringResource(if (favorite(track)) R.string.cd_unfavorite else R.string.cd_favorite),
-                if (favorite(track)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                { menuTrack = null; onAction(track, TrackAction.FAVORITE) }, enabled = !state.snapshot.offline)
-            ActionLine(stringResource(R.string.play_later), Icons.AutoMirrored.Filled.QueueMusic,
-                { menuTrack = null; onAction(track, TrackAction.PLAY_LATER) })
-            ActionLine(stringResource(if (downloaded(track)) R.string.cd_downloaded else R.string.cd_download),
-                if (downloaded(track)) Icons.Default.DownloadDone else Icons.Default.Download,
-                { menuTrack = null; onAction(track, TrackAction.DOWNLOAD) }, enabled = !downloaded(track))
-            ActionLine(stringResource(R.string.cd_add_to_playlist), Icons.AutoMirrored.Filled.PlaylistAdd,
-                { menuTrack = null; onAction(track, TrackAction.ADD) }, enabled = !state.snapshot.offline)
-            if (state.snapshot.offline) {
-                Text(stringResource(R.string.error_offline_write), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            }
-            if (state.selected?.canMutateOnline == true) {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                ActionLine(stringResource(R.string.cd_remove), Icons.Default.RemoveCircleOutline,
-                    { menuTrack = null; removeTrack = track }, enabled = !state.snapshot.offline, destructive = true)
-            }
-            Spacer(Modifier.height(16.dp))
-        }
+        TrackActionSheet(track, artwork(track), favorite(track), downloaded(track), state.snapshot.offline,
+            dismiss = { menuTrack = null }, onAction = onAction,
+            remove = if (state.selected?.canMutateOnline == true) ({ removeTrack = track }) else null)
     }
     removeTrack?.let { track ->
         AlertDialog(onDismissRequest = { removeTrack = null }, title = { Text(stringResource(R.string.cd_remove)) },

@@ -1,0 +1,8 @@
+<resources>
+    <string name="player_style_silk">音波 · 流光绸缎</string>
+    <string name="player_style_silk_detail">柔彩丝带随旋律舒展交叠</string>
+    <string name="player_style_vinyl">音波 · 黑胶唱片</string>
+    <string name="player_style_vinyl_detail">唱片缓缓转动，微光掠过刻纹</string>
+    <string name="player_style_echo">音波 · 回声轨迹</string>
+    <string name="player_style_echo_detail">明暗起伏的光痕沿封面两侧流动</string>
+</resources>
