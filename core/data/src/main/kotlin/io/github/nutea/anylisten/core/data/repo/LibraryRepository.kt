@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,9 +32,11 @@ class LibraryRepository(
     private val addMusicLocationType = MutableStateFlow(AddMusicLocationType.TOP)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun observeLibrary(): Flow<LibrarySnapshot> = dao.observePlaylists().mapLatest { entities ->
-        snapshotFrom(entities, gateway.isOnline())
-    }
+    // A successful reconnect with unchanged playlists does not invalidate Room. Combine after
+    // loading the tracks so session changes can update the banner without rereading the library.
+    fun observeLibrary(): Flow<LibrarySnapshot> = dao.observePlaylists()
+        .mapLatest { entities -> snapshotFrom(entities, online = false) }
+        .combine(gateway.observeOnline()) { snapshot, online -> snapshot.copy(offline = !online) }
 
     suspend fun cachedTrack(cacheKey: String): Track? = dao.track(cacheKey)?.toModel()
 

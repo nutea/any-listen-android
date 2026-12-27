@@ -12,6 +12,8 @@ import io.github.nutea.anylisten.core.model.ProtocolConstants
 import io.github.nutea.anylisten.core.model.RecentlyPlayed
 import io.github.nutea.anylisten.core.model.RecentlyPlayedMutation
 import io.github.nutea.anylisten.core.model.Track
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -52,6 +54,8 @@ class ProtocolAnyListenGateway(
     @Volatile private var lastAddMusicLocationType = AddMusicLocationType.TOP
 
     override fun isOnline(): Boolean = connection.isOnline
+
+    override fun observeOnline() = connection.state.map { it.isOnline }.distinctUntilChanged()
 
     override fun addMusicLocationType(): AddMusicLocationType = lastAddMusicLocationType
 

@@ -16,17 +16,22 @@ import io.github.nutea.anylisten.core.model.PlaylistEdit
 import io.github.nutea.anylisten.core.model.canManage
 import io.github.nutea.anylisten.core.model.validPlaylistName
 import io.github.nutea.anylisten.core.model.Track
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class MockAnyListenGateway : AnyListenGateway {
     /** Offline until a caller says otherwise, matching a gateway with no session yet. */
-    private var online = false
+    private val onlineState = MutableStateFlow(false)
+    private val online get() = onlineState.value
     private var snapshot = DemoCatalog.library()
 
     fun setOnline(value: Boolean) {
-        online = value
+        onlineState.value = value
     }
 
     override fun isOnline(): Boolean = online
+
+    override fun observeOnline() = onlineState.asStateFlow()
 
     override fun addMusicLocationType(): AddMusicLocationType = snapshot.addMusicLocationType
 

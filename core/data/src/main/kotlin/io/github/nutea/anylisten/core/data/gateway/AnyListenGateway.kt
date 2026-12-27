@@ -6,6 +6,7 @@ import io.github.nutea.anylisten.core.model.Lyrics
 import io.github.nutea.anylisten.core.model.MediaResource
 import io.github.nutea.anylisten.core.model.ServerProfile
 import io.github.nutea.anylisten.core.model.Track
+import kotlinx.coroutines.flow.Flow
 
 data class SessionInfo(
     val profile: ServerProfile,
@@ -35,6 +36,7 @@ interface AnyListenGateway {
      */
     suspend fun recordRecentlyPlayed(track: Track, sourceListId: String?): List<Track>?
     fun isOnline(): Boolean
+    fun observeOnline(): Flow<Boolean>
     /** Last known `list.addMusicLocationType`; default `top` like web. */
     fun addMusicLocationType(): AddMusicLocationType = AddMusicLocationType.TOP
 }
