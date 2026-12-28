@@ -15,7 +15,10 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavBackStackEntry
@@ -57,20 +60,18 @@ fun LibraryNavHost(nav: NavHostController, modifier: Modifier = Modifier,
 // The player owns its safe area. Other destinations keep their page insets while it slides over them.
 internal val LocalLibraryPadding = compositionLocalOf<PaddingValues> { PaddingValues(0.dp) }
 
-// Removing the bar during the player's slide enlarges the outgoing list. At the
-// bottom that clamps the saved scroll offset before Navigation can save it.
-// Measure its real size (including insets), but don't draw or hit-test it under
-// the player or IME. imePadding consumes only the remaining keyboard height.
+// Removing the bar enlarges the outgoing list and clamps its last scroll
+// offset before Navigation saves it. Reserve the measured height (with insets)
+// without keeping a second player subscribed while the bar is hidden.
 @Composable
 internal fun LibraryBarSlot(playerVisible: Boolean, content: @Composable () -> Unit) {
-    val ime = WindowInsets.ime
-    Box(Modifier.layout { measurable, constraints ->
-        val bar = measurable.measure(constraints)
-        val visible = !playerVisible && ime.getBottom(this) == 0
-        layout(bar.width, bar.height) {
-            if (visible) bar.placeRelative(0, 0)
-        }
-    }) { content() }
+    val density = LocalDensity.current
+    val height = remember { mutableIntStateOf(0) }
+    if (!playerVisible && WindowInsets.ime.getBottom(density) == 0) {
+        Box(Modifier.onSizeChanged { height.intValue = it.height }) { content() }
+    } else if (height.intValue > 0) {
+        Spacer(Modifier.fillMaxWidth().height(with(density) { height.intValue.toDp() }))
+    }
 }
 
 fun NavGraphBuilder.libraryPage(route: String, content: @Composable (NavBackStackEntry) -> Unit) {
@@ -88,8 +89,9 @@ fun NavHostController.acceptsInput(entry: NavBackStackEntry): Boolean =
 /** Library always means its overview, never a restored child playlist. */
 fun NavHostController.selectMainTab(target: String) {
     if (currentDestination?.route == target) return
+    val leaving = currentDestination?.route
     navigate(target) {
-        popUpTo(graph.findStartDestination().id) { saveState = target != "library" }
+        popUpTo(graph.findStartDestination().id) { saveState = leaving == "downloads" || leaving == "settings" }
         launchSingleTop = true
         restoreState = target != "library"
     }

@@ -58,6 +58,21 @@ class PlayerPolishUiTest {
         }
     }
 
+    @Test fun scrubIntoATimedInterludeDoesNotRepeatTheOpeningLyric() {
+        val song = state.copy(lyrics = LrcParser.parse("[00:01]First\n[00:45]\n[01:15]Next"))
+        compose.setContent { AnyListenTheme {
+            PlayerContent(song, { null }, false, false, actions)
+        } }
+        compose.onNodeWithTag("cover_lyric_preview").assertTextEquals("First")
+        val progress = compose.onNodeWithTag("player_progress")
+        progress.performTouchInput {
+            down(Offset(width * .2f, centerY))
+            moveTo(Offset(width * .5f, centerY), 120L)
+        }
+        compose.onNodeWithTag("cover_lyric_preview").assertTextEquals("♪")
+        progress.performTouchInput { up() }
+    }
+
     @Test fun changingSongMidScrubCancelsOldGesture() {
         var current by mutableStateOf(state)
         var seeks = 0

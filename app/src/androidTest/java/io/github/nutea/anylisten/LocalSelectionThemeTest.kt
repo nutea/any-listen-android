@@ -90,6 +90,25 @@ class LocalSelectionThemeTest {
         androidx.test.espresso.Espresso.pressBack()
         compose.onNodeWithText(label(R.string.local_multiselect)).assertExists()
     }
+    @Test fun verificationDuringConfirmationRemovesIneligibleTasks() {
+        val track = tracks.first()
+        val task = mutableStateOf(DownloadRecord(track.cacheKey, track.identity, track.title, track.artist,
+            DownloadStatus.DOWNLOADING))
+        compose.setContent { AnyListenTheme {
+            DownloadsContent(emptyList(), emptyList(), listOf(task.value), StorageSummary(0, 0, 0),
+                onPlay = {}, onDeleteDownload = {}, onDeleteCache = {}, onRetry = {}, onCancel = {},
+                onBatch = { _, _, _ -> fail("Cannot cancel a verifying task") })
+        } }
+        compose.onNodeWithText(label(R.string.tasks_tab, 1)).performClick()
+        val row = compose.onNodeWithTag("task_${track.cacheKey}")
+        row.assertHasNoClickAction().performTouchInput { longClick() }
+        compose.onNodeWithText(label(R.string.download_cancel)).performClick()
+        compose.onNodeWithText(label(R.string.local_confirm)).assertIsEnabled()
+        compose.runOnIdle { task.value = task.value.copy(status = DownloadStatus.VERIFYING) }
+        compose.onNodeWithText(label(R.string.local_batch_tasks_confirm, 0)).assertExists()
+        compose.onNodeWithText(label(R.string.local_confirm)).assertIsNotEnabled()
+    }
+
     @Test fun themeChoiceUpdatesWholeThemeAndFollowsSystem() {
         val mode = mutableStateOf(ThemeMode.SYSTEM)
         val systemDark = mutableStateOf(false)

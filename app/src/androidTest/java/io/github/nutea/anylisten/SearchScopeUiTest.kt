@@ -75,6 +75,21 @@ class SearchScopeUiTest {
         }
     }
 
+    @Test fun openMenuClosesWhenSongIsRemovedFromScope() {
+        val state = mutableStateOf(snapshot)
+        show { LibrarySearchContent(state.value, null, { null }, { false }, { false }, {}, { _, _ -> },
+            playlistId = id) { _, _ -> fail("A removed result is not actionable") } }
+        compose.onNodeWithTag("library_search_input").performTextInput("mww")
+        awaitSong(first.title)
+        compose.onNodeWithContentDescription(context.getString(R.string.track_options, first.title)).performClick()
+        val later = context.getString(R.string.play_later)
+        compose.onNodeWithText(later).assertIsDisplayed()
+        compose.runOnIdle { state.value = snapshot.copy(tracksByPlaylist = snapshot.tracksByPlaylist + (id to listOf(second))) }
+        awaitAbsent(later)
+        compose.onNodeWithText(first.title).assertDoesNotExist()
+        compose.onNodeWithText(second.title).assertIsDisplayed()
+    }
+
     @Test fun removedPlaylistDisablesSearchAndNeverRevealsGlobalResults() {
         val state = mutableStateOf(snapshot)
         show { LibrarySearchContent(state.value, null, { null }, { false }, { false }, {}, { _, _ -> },

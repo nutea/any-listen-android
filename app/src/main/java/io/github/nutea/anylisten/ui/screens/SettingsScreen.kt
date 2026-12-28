@@ -255,7 +255,7 @@ private fun CacheSettings(
         SettingsNote(stringResource(R.string.utility_storage_hint))
     }
     HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = .5.dp)
-    ActionLine(stringResource(R.string.settings_clear_cache), Icons.Outlined.CleaningServices, onClearCache)
+    ActionLine(stringResource(R.string.settings_clear_cache), Icons.Outlined.CleaningServices, onClearCache, destructive = true)
 }
 
 @Composable

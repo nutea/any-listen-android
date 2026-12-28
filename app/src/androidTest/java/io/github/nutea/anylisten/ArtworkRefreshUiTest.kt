@@ -85,11 +85,12 @@ class ArtworkRefreshUiTest {
         val store = ArtworkStore(root,http)
         val a = "https://image-fixture.invalid/a"
         val b = "https://image-fixture.invalid/b"
+        val displayed = androidx.compose.runtime.mutableStateOf(a)
         val observed = CopyOnWriteArrayList<Any?>()
         try {
             store.get(a)
             compose.setContent {
-                val model = rememberArtwork(a,store)
+                val model = rememberArtwork(displayed.value,store)
                 SideEffect { observed.add(model) }
                 AsyncImage(model, "cover", Modifier.size(120.dp))
             }
@@ -114,6 +115,16 @@ class ArtworkRefreshUiTest {
             val after = observed.last() as ImageRequest
             assertNotEquals(before.memoryCacheKey,after.memoryCacheKey)
             assertEquals(before.memoryCacheKey,after.placeholderMemoryCacheKey)
+
+            // PlaybackService publishes a file: alias for the same cached bytes.
+            val alias = android.net.Uri.fromFile(store.cached(a)!!).toString()
+            compose.runOnIdle { displayed.value = alias }
+            compose.waitUntil(5000) { store.peekImage(alias) != null }
+            assertSame(after, observed.last())
+            color = Color.GREEN
+            store.get(a, force = true)
+            compose.waitUntil(5000) { visibleColor() == Color.GREEN }
+            assertEquals(after.memoryCacheKey, (observed.last() as ImageRequest).placeholderMemoryCacheKey)
         } finally { root.deleteRecursively() }
     }
 }

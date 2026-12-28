@@ -22,6 +22,7 @@ import io.github.nutea.anylisten.core.model.Track
 internal fun TrackActionSheet(
     track: Track, cover: String?, favorite: Boolean, downloaded: Boolean, offline: Boolean,
     dismiss: () -> Unit, onAction: (Track, TrackAction) -> Unit, remove: (() -> Unit)? = null,
+    actionsEnabled: Boolean = true,
 ) {
     fun action(type: TrackAction) {
         dismiss()
@@ -36,20 +37,20 @@ internal fun TrackActionSheet(
             RowDivider(20.dp)
             ActionLine(stringResource(if (favorite) R.string.cd_unfavorite else R.string.cd_favorite),
                 if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                { action(TrackAction.FAVORITE) }, enabled = !offline)
+                { action(TrackAction.FAVORITE) }, enabled = actionsEnabled && !offline)
             ActionLine(stringResource(R.string.play_later), Icons.AutoMirrored.Rounded.QueueMusic,
-                { action(TrackAction.PLAY_LATER) })
+                { action(TrackAction.PLAY_LATER) }, enabled = actionsEnabled)
             ActionLine(stringResource(if (downloaded) R.string.cd_downloaded else R.string.cd_download),
                 if (downloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                { action(TrackAction.DOWNLOAD) }, enabled = !downloaded)
+                { action(TrackAction.DOWNLOAD) }, enabled = actionsEnabled && !downloaded)
             ActionLine(stringResource(R.string.cd_add_to_playlist), Icons.AutoMirrored.Rounded.PlaylistAdd,
-                { action(TrackAction.ADD) }, enabled = !offline)
+                { action(TrackAction.ADD) }, enabled = actionsEnabled && !offline)
             if (offline) Text(stringResource(R.string.error_offline_write), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             if (remove != null) {
                 RowDivider(20.dp)
                 ActionLine(stringResource(R.string.cd_remove), Icons.Rounded.RemoveCircleOutline,
-                    { dismiss(); remove() }, enabled = !offline, destructive = true)
+                    { dismiss(); remove() }, enabled = actionsEnabled && !offline, destructive = true)
             }
         }
     }

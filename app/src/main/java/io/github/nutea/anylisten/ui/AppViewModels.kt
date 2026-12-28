@@ -111,7 +111,12 @@ internal data class LocalInventoryUiState(
     val downloaded: List<LocalAssetItem>,
     val cached: List<LocalAssetItem>,
     val verifiedKeys: Set<String>,
-)
+) {
+    // Build this once on the inventory worker. Checking each result against
+    // the filesystem while composing or starting a large queue blocks scrolling.
+    val playableKeys = (downloaded.asSequence() + cached.asSequence())
+        .filter { it.completeness.audioReady }.map { it.cacheKey }.toSet()
+}
 
 data class PlayerUiState(
     val track: Track? = null,

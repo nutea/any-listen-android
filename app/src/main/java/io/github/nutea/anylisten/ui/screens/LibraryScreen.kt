@@ -44,12 +44,17 @@ fun PlaylistScreen(vm: AppViewModel, onBack: () -> Unit, onSearch: () -> Unit, o
     listState: LazyListState = rememberLazyListState(), canInteract: () -> Boolean = { true }) {
     val state by vm.library.collectAsState()
     val player = listPlayback(vm)
-    val downloadedKeys = downloadedTrackKeys(vm)
+    val inventory by vm.inventory.collectAsState()
+    val downloadedKeys = inventory?.verifiedKeys.orEmpty()
+    val playableKeys = inventory?.playableKeys.orEmpty()
+    val playable = remember(state.filtered, state.snapshot.offline, playableKeys) {
+        if (state.snapshot.offline) state.filtered.filter { it.cacheKey in playableKeys } else state.filtered
+    }
     var tools by remember { mutableStateOf(false) }
     if (tools) PlaylistToolsSheet(vm) { tools = false }
     LibraryContent(state, player.key, vm::artworkUrl, vm::isFavorite, vm::selectPlaylist,
-        vm::updateQuery, { if (canInteract()) vm.play(state.filtered, sourceListId = state.selected?.id) }, { if (canInteract()) vm.requestDownload(state.filtered.filterNot { it.cacheKey in downloadedKeys }) },
-        vm::isAvailableOffline, vm::setSort, listState = listState,
+        vm::updateQuery, { if (canInteract()) vm.play(playable, sourceListId = state.selected?.id) }, { if (canInteract()) vm.requestDownload(state.filtered.filterNot { it.cacheKey in downloadedKeys }) },
+        { it.cacheKey in playableKeys }, vm::setSort, listState = listState,
         onBack = onBack, onSearch = onSearch, onManageTracks = { vm.clearPlaylistError(); tools = true }, isPlaying = player.isPlaying, downloaded = { it.cacheKey in downloadedKeys },
         onBatch = { tracks, action ->
             if (canInteract()) when (action) {
@@ -63,7 +68,7 @@ fun PlaylistScreen(vm: AppViewModel, onBack: () -> Unit, onSearch: () -> Unit, o
         },
     ) { track, action ->
         if (canInteract()) when (action) {
-            TrackAction.PLAY -> if (player.key == track.cacheKey) onOpenPlayer() else vm.play(state.filtered, track, sourceListId = state.selected?.id)
+            TrackAction.PLAY -> if (player.key == track.cacheKey) onOpenPlayer() else vm.play(playable, track, sourceListId = state.selected?.id)
             TrackAction.FAVORITE -> vm.toggleFavorite(track)
             TrackAction.ADD -> vm.startAddToPlaylist(track)
             TrackAction.MOVE -> vm.startMoveToPlaylist(listOf(track))
@@ -237,7 +242,8 @@ fun LibraryContent(
                                         Icon(if (allDownloaded) Icons.Default.DownloadDone else Icons.Default.Download,
                                             stringResource(if (allDownloaded) R.string.cd_downloaded else R.string.download_all))
                                     }
-                                    FilledIconButton(onClick = onPlayAll, enabled = state.filtered.isNotEmpty()) {
+                                    val canPlayAll = if (state.snapshot.offline) state.filtered.any(offlineReady) else state.filtered.isNotEmpty()
+                                    FilledIconButton(onClick = onPlayAll, enabled = canPlayAll) {
                                         Icon(Icons.Rounded.PlayArrow, stringResource(R.string.play_all), Modifier.size(25.dp))
                                     }
                                 }
@@ -283,6 +289,7 @@ fun LibraryContent(
             }
             itemsIndexed(state.filtered, key = { _, track -> track.cacheKey }, contentType = { _, _ -> "track" }) { index, track ->
                 val selected = track.cacheKey == currentKey
+                val playable = selected || !state.snapshot.offline || offlineReady(track)
                 val checked = track.cacheKey in selectedKeys
                 val active = if (selecting) checked else selected
                 val highlight by animateColorAsState(when {
@@ -297,7 +304,7 @@ fun LibraryContent(
                             if (selecting) {
                                 hapticView.tickHaptic()
                                 selectedKeys = if (checked) selectedKeys - track.cacheKey else selectedKeys + track.cacheKey
-                            } else onAction(track, TrackAction.PLAY)
+                            } else if (playable) onAction(track, TrackAction.PLAY)
                         },
                         onLongClick = {
                             hapticView.confirmHaptic()
@@ -315,7 +322,11 @@ fun LibraryContent(
                     Artwork(artwork(track), Modifier.size(48.dp), seed = track.cacheKey, radius = 10.dp)
                     Column(Modifier.weight(1f)) {
                         Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                            color = when {
+                                selected -> MaterialTheme.colorScheme.primary
+                                playable || selecting -> MaterialTheme.colorScheme.onSurface
+                                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = .4f)
+                            })
                         Text(trackSubtitle(track), Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

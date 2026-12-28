@@ -48,7 +48,8 @@ fun LibrarySearchScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlayer: () -
     val downloadedKeys = inventory?.verifiedKeys
     val history by vm.searchHistory.collectAsState()
     val stats by vm.listeningStats.collectAsState()
-    LibrarySearchContent(state.snapshot, player.key, vm::artworkUrl, vm::isFavorite, vm::isAvailableOffline, onBack,
+    LibrarySearchContent(state.snapshot, player.key, vm::artworkUrl, vm::isFavorite,
+        { it.cacheKey in inventory?.playableKeys.orEmpty() }, onBack,
         { tracks, track -> if (track.cacheKey == player.key) onOpenPlayer() else vm.play(tracks, track) }, downloaded = { it.cacheKey in downloadedKeys.orEmpty() }, isPlaying = player.isPlaying,
         history = history, stats = stats, downloadedKeys = downloadedKeys, rememberSearch = vm::rememberSearch,
         clearHistory = vm::clearSearchHistory, playlistId = playlistId, focusInput = focusInput) { track, action ->
@@ -73,7 +74,7 @@ fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork
     val scopePlaylist = snapshot.playlists.firstOrNull { it.id == playlistId }
     val scopeUnavailable = playlistId != null && scopePlaylist == null
     var query by rememberSaveable(playlistId) { mutableStateOf("") }
-    var menuTrack by remember(playlistId) { mutableStateOf<Track?>(null) }
+    var menuKey by remember(playlistId) { mutableStateOf<String?>(null) }
     var onlyDownloaded by rememberSaveable(playlistId) { mutableStateOf(false) }
     var smart by rememberSaveable(playlistId) { mutableStateOf(SmartLibrary.ALL) }
     var randomSeed by rememberSaveable(playlistId) { mutableIntStateOf(0) }
@@ -98,7 +99,7 @@ fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork
             page.index = null
             page.batch = null
             page.listening = null
-            menuTrack = null
+            menuKey = null
         } else if (index == null) {
             val previous = page.index?.index
             page.index = withContext(Dispatchers.Default) {
@@ -291,18 +292,24 @@ fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork
                 itemsIndexed(results, key = { _, hit -> hit.track.cacheKey }, contentType = { _, _ -> "search-hit" }) { i, hit ->
                     val track = hit.track
                     val current = currentKey == track.cacheKey
+                    val playable = current || !snapshot.offline || offlineReady(track)
                     val origins = hit.playlistIds.mapNotNull { id -> snapshot.playlists.firstOrNull { it.id == id } }
                         .map { playlistName(it) }.joinToString(" · ")
-                    Row(Modifier.fillMaxWidth().clickable(enabled = ready) {
+                    Row(Modifier.fillMaxWidth().clickable(enabled = ready && playable) {
                         rememberSearch(query)
                         keyboard?.hide()
-                        onPlay(results.map { it.track }, track)
+                        val queue = results.map { it.track }
+                        onPlay(if (snapshot.offline) queue.filter(offlineReady) else queue, track)
                     }.padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Artwork(artwork(track), Modifier.size(52.dp), track.cacheKey, 10.dp)
                         Column(Modifier.weight(1f)) {
                             Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = if (current) colors.primary else colors.onSurface)
+                                color = when {
+                                    current -> colors.primary
+                                    playable -> colors.onSurface
+                                    else -> colors.onSurface.copy(alpha = .4f)
+                                })
                             Text(trackSubtitle(track), style = MaterialTheme.typography.bodySmall, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
                             Text(stringResource(R.string.library_search_origins, origins), Modifier.padding(top = 2.dp),
@@ -310,7 +317,7 @@ fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork
                                 overflow = TextOverflow.Ellipsis, color = colors.primary)
                         }
                         if (current) PlaybackIndicator(isPlaying)
-                        IconButton(enabled = ready, onClick = { keyboard?.hide(); menuTrack = track },
+                        IconButton(enabled = ready, onClick = { keyboard?.hide(); menuKey = track.cacheKey },
                             colors = IconButtonDefaults.iconButtonColors(disabledContentColor = LocalContentColor.current)) {
                             Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.track_options, track.title))
                         }
@@ -321,9 +328,11 @@ fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork
         }
     }
     if (guide) SmartLibraryGuide { guide = false }
-    menuTrack?.let { track ->
-        TrackActionSheet(track, artwork(track), favorite(track), downloaded(track), snapshot.offline,
-            dismiss = { menuTrack = null }, onAction = onAction)
+    menuKey?.let { key ->
+        val track = matches?.firstOrNull { it.track.cacheKey == key }?.track
+        if (track == null) LaunchedEffect(key) { menuKey = null }
+        else TrackActionSheet(track, artwork(track), favorite(track), downloaded(track), snapshot.offline,
+            dismiss = { menuKey = null }, onAction = onAction, actionsEnabled = ready)
     }
 }
 

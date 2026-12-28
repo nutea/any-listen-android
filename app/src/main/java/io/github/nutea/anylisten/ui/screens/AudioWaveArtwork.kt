@@ -28,27 +28,21 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
-internal fun playerStyleName(style: PlayerStyle): Int = when (style) {
-    PlayerStyle.CLASSIC -> R.string.player_style_classic
-    PlayerStyle.IMMERSIVE -> R.string.player_style_immersive
-    PlayerStyle.COSMIC_DUST -> R.string.player_style_dust
-    PlayerStyle.PULSE_PARTICLES -> R.string.player_style_particles
-    PlayerStyle.CRYSTAL_WAVE -> R.string.player_style_crystal
-    PlayerStyle.SILK_RIBBON -> R.string.player_style_silk
-    PlayerStyle.VINYL -> R.string.player_style_vinyl
-    PlayerStyle.ECHO_ARCS -> R.string.player_style_echo
+private data class StyleLabels(val name: Int, val detail: Int)
+
+private fun PlayerStyle.labels(): StyleLabels = when (this) {
+    PlayerStyle.CLASSIC -> StyleLabels(R.string.player_style_classic, R.string.player_style_classic_detail)
+    PlayerStyle.IMMERSIVE -> StyleLabels(R.string.player_style_immersive, R.string.player_style_immersive_detail)
+    PlayerStyle.COSMIC_DUST -> StyleLabels(R.string.player_style_dust, R.string.player_style_dust_detail)
+    PlayerStyle.PULSE_PARTICLES -> StyleLabels(R.string.player_style_particles, R.string.player_style_particles_detail)
+    PlayerStyle.CRYSTAL_WAVE -> StyleLabels(R.string.player_style_crystal, R.string.player_style_crystal_detail)
+    PlayerStyle.SILK_RIBBON -> StyleLabels(R.string.player_style_silk, R.string.player_style_silk_detail)
+    PlayerStyle.VINYL -> StyleLabels(R.string.player_style_vinyl, R.string.player_style_vinyl_detail)
+    PlayerStyle.ECHO_ARCS -> StyleLabels(R.string.player_style_echo, R.string.player_style_echo_detail)
 }
 
-internal fun playerStyleDetail(style: PlayerStyle): Int = when (style) {
-    PlayerStyle.CLASSIC -> R.string.player_style_classic_detail
-    PlayerStyle.IMMERSIVE -> R.string.player_style_immersive_detail
-    PlayerStyle.COSMIC_DUST -> R.string.player_style_dust_detail
-    PlayerStyle.PULSE_PARTICLES -> R.string.player_style_particles_detail
-    PlayerStyle.CRYSTAL_WAVE -> R.string.player_style_crystal_detail
-    PlayerStyle.SILK_RIBBON -> R.string.player_style_silk_detail
-    PlayerStyle.VINYL -> R.string.player_style_vinyl_detail
-    PlayerStyle.ECHO_ARCS -> R.string.player_style_echo_detail
-}
+internal fun playerStyleName(style: PlayerStyle): Int = style.labels().name
+internal fun playerStyleDetail(style: PlayerStyle): Int = style.labels().detail
 
 internal const val TURN = 2f * PI.toFloat()
 

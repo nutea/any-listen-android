@@ -243,7 +243,7 @@ private fun LyricPreview(state: PlayerUiState, scrub: State<Float?>, motion: Boo
     val lines = state.lyrics?.displayLines(state.karaokeEnabled).orEmpty()
     val position = scrub.value?.let { (it * state.durationMs).toLong() } ?: state.positionMs
     val current = lines.indexAt(LyricTiming.position(position, state.lyricOffsetMs))
-    val preview = lines.getOrNull(current)?.text?.takeIf { it.isNotBlank() }
+    val preview = lines.getOrNull(current)?.text?.ifBlank { "♪" }
         ?: lines.firstOrNull { it.text.isNotBlank() }?.text
         ?: state.lyrics?.raw?.lineSequence()?.firstOrNull { it.isNotBlank() && !it.startsWith("[") }
         ?: stringResource(R.string.lyrics_empty)

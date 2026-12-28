@@ -12,6 +12,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -52,9 +54,7 @@ private data class PendingLocalBatch(val tab: Int, val keys: List<String>, val a
 @Composable
 fun DownloadsScreen(vm: AppViewModel, onOpenPlayer: () -> Unit) {
     val records by vm.downloads.collectAsState()
-    val player = vm.player.collectAsState()
-    val currentKey by remember(player) { derivedStateOf { player.value.track?.cacheKey } }
-    val playing by remember(player) { derivedStateOf { player.value.isPlaying } }
+    val player = listPlayback(vm)
     val inventory by vm.inventory.collectAsState()
     val storage by vm.storage.collectAsState()
     LaunchedEffect(Unit) {
@@ -73,8 +73,8 @@ fun DownloadsScreen(vm: AppViewModel, onOpenPlayer: () -> Unit) {
         onDeleteCache = vm::deleteCache,
         onRetry = vm::retryDownload,
         onCancel = vm::cancelDownload,
-        currentKey = currentKey,
-        isPlaying = playing,
+        currentKey = player.key,
+        isPlaying = player.isPlaying,
         onRemoveTask = vm::removeDownloadTask,
         onBatch = { tab, keys, action -> vm.batchLocal(tab, keys, action) },
     )
@@ -215,7 +215,7 @@ fun DownloadsContent(
         }
     }
     pendingBatch?.let { pending ->
-        val available = pending.keys.filter(visibleKeys.toSet()::contains)
+        val available = pending.keys.filter(eligible(pending.action).toSet()::contains)
         AlertDialog(
             onDismissRequest = { pendingBatch = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -404,9 +404,17 @@ private fun SidecarNote(state: SidecarState, icon: ImageVector, none: Int, faile
 @Composable
 private fun InventoryRow(
     tag: String, selecting: Boolean, checked: Boolean,
-    onClick: () -> Unit, onLongClick: () -> Unit,
+    onClick: (() -> Unit)?, onLongClick: () -> Unit,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val label = stringResource(R.string.local_multiselect)
+    val gestures = if (onClick != null) {
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = label)
+    } else {
+        val startSelection by rememberUpdatedState(onLongClick)
+        Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { startSelection() }) }
+            .semantics(mergeDescendants = true) { this.onLongClick(label) { startSelection(); true } }
+    }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag(tag)
             .background(if (checked) MaterialTheme.colorScheme.primary.copy(alpha = .07f) else Color.Transparent)
@@ -416,7 +424,7 @@ private fun InventoryRow(
                     toggleableState = ToggleableState(checked)
                 }
             }
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = stringResource(R.string.local_multiselect))
+            .then(gestures)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -463,7 +471,7 @@ private fun TaskRow(
     Column {
         InventoryRow(
             "task_${record.cacheKey}", selecting, checked,
-            onClick = { if (selecting) onToggle() }, onLongClick = onLongClick,
+            onClick = onToggle.takeIf { selecting }, onLongClick = onLongClick,
         ) {
             ArtworkImage(null, Modifier.size(48.dp), radius = 10.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -484,7 +492,7 @@ private fun TaskRow(
                         }
                     }
                 in cancellable ->
-                    IconButton(onClick = onCancel) { Icon(Icons.Rounded.Close, stringResource(R.string.download_cancel)) }
+                    IconButton(onClick = onCancel) { Icon(Icons.Rounded.Close, stringResource(R.string.download_cancel), tint = MaterialTheme.colorScheme.error) }
                 else -> Spacer(Modifier.width(48.dp))
             }
         }

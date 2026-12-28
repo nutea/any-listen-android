@@ -155,10 +155,12 @@ class ListContinuityTest {
         assertEquals(y, top(), 1f)
     }
 
+    private fun localSongs() = songs.map { LocalAssetItem(it.cacheKey, it.title, it.artist, it.album, it, LocalOrigin.DOWNLOAD,
+        AssetCompleteness(true, SidecarState.READY, SidecarState.READY)) }
+
     @Test fun localTabsAndDownloadCompletionKeepSeparateScrollPositions() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
-        val assets = songs.map { LocalAssetItem(it.cacheKey, it.title, it.artist, it.album, it, LocalOrigin.DOWNLOAD,
-            AssetCompleteness(true, SidecarState.READY, SidecarState.READY)) }
+        val assets = localSongs()
         val downloaded = mutableStateOf(assets)
         val cached = assets.map { it.copy(origin = LocalOrigin.CACHE) }
         compose.setContent { AnyListenTheme {
@@ -218,5 +220,46 @@ class ListContinuityTest {
         compose.runOnIdle { scanning.value = false }
         compose.waitUntil(5000) { compose.onAllNodes(hasText(songs[46].title) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(y, top(), 1f)
+    }
+
+    @Test fun musicTabRoundTripKeepsActiveLocalTabAndScroll() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val cached = localSongs().map { it.copy(origin = LocalOrigin.CACHE) }
+        compose.setContent { AnyListenTheme {
+            nav = rememberNavController()
+            LibraryNavHost(nav, motion = false) {
+                libraryPage("library") { Spacer(Modifier.fillMaxSize()) }
+                libraryPage("downloads") {
+                    DownloadsContent(emptyList(), cached, emptyList(), StorageSummary(0, 0, 0),
+                        onPlay = {}, onDeleteDownload = {}, onDeleteCache = {}, onRetry = {}, onCancel = {})
+                }
+            }
+        } }
+        compose.runOnIdle { nav.selectMainTab("downloads") }
+        compose.onNodeWithText(context.getString(R.string.cached_tab, cached.size)).performClick()
+        compose.onNodeWithTag("local_inventory").performScrollToIndex(46)
+        val y = top()
+        compose.runOnIdle { nav.selectMainTab("library") }
+        compose.onNodeWithTag("local_inventory").assertDoesNotExist()
+        compose.runOnIdle { nav.selectMainTab("downloads") }
+        assertEquals(y, top(), 1f)
+    }
+
+    @Test fun offlineResultsPreserveCurrentSongAndExcludeMissingFilesFromPlayback() {
+        val available = setOf(songs[0], songs[3])
+        var opened = false
+        compose.setContent { AnyListenTheme {
+            LibrarySearchContent(snapshot.copy(offline = true), songs[1].cacheKey, { null }, { false },
+                { it in available }, {}, { tracks, track ->
+                    if (track == songs[1]) opened = true else queue = tracks
+                }) { _, _ -> }
+        } }
+        compose.onNodeWithTag("library_search_input").performTextInput("song")
+        awaitVisible(songs[0].title)
+        compose.onNodeWithText(songs[2].title).assertIsNotEnabled()
+        compose.onNodeWithText(songs[1].title).performClick()
+        compose.runOnIdle { assertTrue(opened); assertTrue(queue.isEmpty()) }
+        compose.onNodeWithText(songs[0].title).performClick()
+        compose.runOnIdle { assertEquals(available.toList(), queue) }
     }
 }

@@ -17,7 +17,6 @@ import androidx.compose.runtime.DisposableEffect
 import io.github.nutea.anylisten.core.model.MusicCatalog
 import io.github.nutea.anylisten.ui.screens.CatalogIndexContent
 import io.github.nutea.anylisten.ui.screens.CatalogDetailContent
-import io.github.nutea.anylisten.ui.screens.downloadedTrackKeys
 import io.github.nutea.anylisten.ui.screens.listPlayback
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
@@ -78,7 +77,8 @@ fun AnyListenRoot(
     val library by vm.library.collectAsState()
     val requestedSheet by vm.playerSheet.collectAsState()
     val catalogState by vm.catalog.collectAsState()
-    val downloadedKeys = downloadedTrackKeys(vm)
+    val inventory by vm.inventory.collectAsState()
+    val downloadedKeys = inventory?.verifiedKeys.orEmpty()
     val motion = rememberMotionEnabled()
     val hapticView = LocalView.current
     if (requestedSheet == "queue" && route != "player") {
@@ -122,8 +122,8 @@ fun AnyListenRoot(
                         LaunchedEffect(id, library.snapshot.playlists, backStack?.id) {
                             if (nav.currentBackStackEntry?.id != entry.id) return@LaunchedEffect
                             val playlist = library.snapshot.playlists.firstOrNull { it.id == id }
-                            if (playlist != null) vm.openPlaylist(playlist)
-                            else nav.popBackStack()
+                            if (playlist == null) nav.popBackStack()
+                            else if (library.selected?.id != id) vm.openPlaylist(playlist)
                         }
                         if (id != null && library.selected?.id == id) {
                             androidx.compose.runtime.key(id) {
@@ -165,7 +165,7 @@ fun AnyListenRoot(
                                 album = if (!isArtist) catalog.album(MusicCatalog.AlbumKey(server, entry.arguments?.getString("artist").orEmpty().trim(), name)) else null,
                                 artwork = vm::artworkUrl, currentKey = player.key, isPlaying = player.isPlaying,
                                 artistPage = isArtist, error = library.error,
-                                offline = library.snapshot.offline, downloaded = { it.cacheKey in downloadedKeys }, availableOffline = vm::isAvailableOffline,
+                                offline = library.snapshot.offline, downloaded = { it.cacheKey in downloadedKeys }, availableOffline = { it.cacheKey in inventory?.playableKeys.orEmpty() },
                                 onBack = { if (nav.acceptsInput(entry)) nav.popBackStack() },
                                 onArtist = { if (nav.acceptsInput(entry)) nav.navigate(artistRoute(it)) { launchSingleTop = true } },
                                 onAlbum = { if (nav.acceptsInput(entry)) nav.navigate(albumRoute(it)) { launchSingleTop = true } },

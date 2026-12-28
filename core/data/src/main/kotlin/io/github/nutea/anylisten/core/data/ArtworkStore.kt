@@ -25,8 +25,11 @@ class ArtworkStore(private val directory: File, http: OkHttpClient, private val 
     private val changes = MutableStateFlow(0L)
     val updates = changes.asStateFlow()
     private val versions = ConcurrentHashMap<String, Long>()
-    fun revisionFor(url: String?): Long =
-        url?.let { UrlNormalizer.artworkFetchUrls(it).sumOf { candidate -> versions[candidate] ?: 0L } } ?: 0L
+    fun revisionFor(url: String?): Long = when {
+        url == null -> 0L
+        url.startsWith("file:") -> url.toUri().path?.let { versions[it] } ?: 0L
+        else -> UrlNormalizer.artworkFetchUrls(url).sumOf { candidate -> versions[candidate] ?: 0L }
+    }
 
     fun updatesFor(url: String?) = updates.map { revisionFor(url) }.distinctUntilChanged()
 
@@ -92,6 +95,8 @@ class ArtworkStore(private val directory: File, http: OkHttpClient, private val 
                 })
                 if (changed) {
                     versions.merge(candidate, 1L, Long::plus)
+                    // Media3 may already have resolved the network URL to this file.
+                    versions.merge(file.absolutePath, 1L, Long::plus)
                     changes.update { it + 1 }
                 }
                 return file
