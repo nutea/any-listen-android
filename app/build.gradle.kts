@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.nutea.anylisten"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.1.5-beta.1"
+        versionCode = 18
+        versionName = "0.1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

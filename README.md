@@ -41,7 +41,7 @@
 ## 开始使用
 
 1. 准备 **Android 8.0 及以上**的手机，部署 Any Listen 服务，并在服务端添加自己的本地音乐文件。
-2. 从 [最新正式版](https://github.com/nutea/any-listen-android/releases/latest) 下载并安装 APK，填写手机可访问的 HTTPS 服务器地址和访问凭据。当前正式版为 [v0.1.4](https://github.com/nutea/any-listen-android/releases/tag/v0.1.4)。已安装本仓库自 v0.1.1-beta.2 起发布的签名包的用户可直接覆盖升级。v0.1.0 和旧签名包需先卸载，卸载会清除应用内的下载和登录状态。签名与分发见 [发布说明](docs/RELEASE.md)。
+2. 从 [最新正式版](https://github.com/nutea/any-listen-android/releases/latest) 下载并安装 APK，填写手机可访问的 HTTPS 服务器地址和访问凭据。当前正式版为 [v0.1.5](https://github.com/nutea/any-listen-android/releases/tag/v0.1.5)。已安装本仓库自 v0.1.1-beta.2 起发布的签名包的用户可直接覆盖升级。v0.1.0 和旧签名包需先卸载，卸载会清除应用内的下载和登录状态。签名与分发见 [发布说明](docs/RELEASE.md)。
 3. 同步音乐库后即可播放；提前下载歌曲，可在断网时继续收听。
 
 当前适配 **Any Listen Web Server v0.11.0-beta.1**，其他版本的兼容性以实际测试为准。更多操作见[使用说明](docs/USER_GUIDE.md)。

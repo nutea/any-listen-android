@@ -151,3 +151,9 @@ keyPassword=...
 - 版本名为 `0.1.5-beta.1`，版本码为 `17`，沿用正式包名 `io.github.nutea.anylisten` 和 GitHub Actions 签名密钥。GitHub Release 标记为预发行版。
 - 本次更新智能曲库、播放器和界面控件，新增三种音波。详见[发布说明](RELEASE_NOTES_0.1.5-beta.1.md)和[界面与交互约定](UI_DESIGN.md)。
 - 从 v0.1.4 覆盖安装无需迁移数据库。升级后无法直接覆盖回版本码较低的 v0.1.4。
+
+## 正式版 v0.1.5
+
+- 版本名为 `0.1.5`，版本码为 `18`。包名为 `io.github.nutea.anylisten`，沿用 GitHub Actions 签名密钥。
+- 汇总自 v0.1.4 以来的智能曲库、播放页风格和界面更新，修复封面闪烁与列表位置丢失。见[发布说明](RELEASE_NOTES_0.1.5.md)和[检视与测试](REVIEW_0.1.5.md)。
+- 自 v0.1.4 和 v0.1.5-beta.1 升级无需更改数据库结构。直接覆盖安装可保留应用数据。
