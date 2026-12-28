@@ -20,13 +20,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import android.util.LruCache
 import io.github.nutea.anylisten.core.model.PlayerStyle
 import io.github.nutea.anylisten.ui.rememberMotionEnabled
 import io.github.nutea.anylisten.ui.theme.LocalDarkTheme
 import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 internal data class PlayerPalette(val top: Color, val bottom: Color) {
     companion object {
@@ -74,17 +72,11 @@ internal fun samplePlayerPalette(file: File): PlayerPalette {
     } finally { bitmap.recycle() }
 }
 
+private val playerPalettes = LruCache<String, PlayerPalette>(64)
+
 @Composable
-internal fun rememberPlayerPalette(image: Any?): PlayerPalette {
-    val request = image as? ImageRequest
-    val palette by produceState(PlayerPalette.Fallback, request?.memoryCacheKey?.key) {
-        value = withContext(Dispatchers.IO) {
-            (request?.data as? File)?.let { runCatching { samplePlayerPalette(it) }.getOrNull() }
-                ?: PlayerPalette.Fallback
-        }
-    }
-    return palette
-}
+internal fun rememberPlayerPalette(image: Any?): PlayerPalette =
+    rememberArtworkColor(image, PlayerPalette.Fallback, playerPalettes, sample = ::samplePlayerPalette)
 
 @Composable
 internal fun PlayerBackdrop(

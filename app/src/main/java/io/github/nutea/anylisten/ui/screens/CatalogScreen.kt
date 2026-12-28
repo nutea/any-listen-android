@@ -59,8 +59,10 @@ fun CatalogIndexContent(index: MusicCatalog.Index, artists: Boolean, artwork: (T
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.catalog_back))
                 }
                 ListenSearchField(query, {
-                    query = it
-                    if (artists) listState.requestScrollToItem(0) else gridState.requestScrollToItem(0)
+                    if (query != it) {
+                        query = it
+                        if (artists) listState.requestScrollToItem(0) else gridState.requestScrollToItem(0)
+                    }
                 }, stringResource(if (artists) R.string.catalog_search_artists else R.string.catalog_search_albums),
                     Modifier.weight(1f).testTag("catalog_search"))
             }
@@ -193,7 +195,7 @@ fun CatalogDetailContent(artist: MusicCatalog.Artist? = null, album: MusicCatalo
             if (!artist?.albums.isNullOrEmpty()) item {
                 Text(stringResource(R.string.catalog_albums), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.titleMedium)
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    itemsIndexed(artist!!.albums) { albumIndex, entry ->
+                    itemsIndexed(artist!!.albums, key = { _, album -> "album:${album.key}" }) { albumIndex, entry ->
                         Column(Modifier.width(132.dp).testTag("catalog_album_$albumIndex").clickable { onAlbum(entry.key) }) {
                             Artwork(artwork(entry.tracks.firstOrNull()), Modifier.size(132.dp), entry.name, 16.dp)
                             Text(entry.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -51,4 +51,16 @@ class LibrarySearchTest {
         assertEquals(LibrarySearch.find(snapshot, "Morning", "love"),
             LibrarySearch.find(snapshot.copy(offline = true), "Morning", "love"))
     }
+
+    @Test fun incrementalIndexRefreshesCoversOriginsAndRenamedTracks() {
+        val previous = LibrarySearch.index(snapshot)
+        val changed = one.copy(coverUrl = "file:///new-cover")
+        val renamed = two.copy(title = "音乐", artist = "单依纯", album = "重逢")
+        val updated = snapshot.copy(tracksByPlaylist = mapOf("other" to listOf(renamed, changed)))
+        val index = LibrarySearch.index(updated, previous = previous)
+        assertEquals(LibrarySearch.index(updated).all, index.all)
+        assertEquals(listOf(LibrarySearchHit(changed, listOf("other"))), index.find("Morning"))
+        assertEquals(renamed, index.find("yinyue syc chongfeng").single().track)
+        assertTrue(index.find("Bob").isEmpty())
+    }
 }

@@ -40,15 +40,16 @@ import io.github.nutea.anylisten.ui.tickHaptic
 enum class TrackAction { PLAY, FAVORITE, ADD, REMOVE, DOWNLOAD, PLAY_LATER, MOVE }
 
 @Composable
-fun PlaylistScreen(vm: AppViewModel, onBack: () -> Unit, onSearch: () -> Unit, onOpenPlayer: () -> Unit, canInteract: () -> Boolean = { true }) {
+fun PlaylistScreen(vm: AppViewModel, onBack: () -> Unit, onSearch: () -> Unit, onOpenPlayer: () -> Unit,
+    listState: LazyListState = rememberLazyListState(), canInteract: () -> Boolean = { true }) {
     val state by vm.library.collectAsState()
-    val player by vm.player.collectAsState()
+    val player = listPlayback(vm)
     val downloadedKeys = downloadedTrackKeys(vm)
     var tools by remember { mutableStateOf(false) }
     if (tools) PlaylistToolsSheet(vm) { tools = false }
-    LibraryContent(state, player.track?.cacheKey, vm::artworkUrl, vm::isFavorite, vm::selectPlaylist,
+    LibraryContent(state, player.key, vm::artworkUrl, vm::isFavorite, vm::selectPlaylist,
         vm::updateQuery, { if (canInteract()) vm.play(state.filtered, sourceListId = state.selected?.id) }, { if (canInteract()) vm.requestDownload(state.filtered.filterNot { it.cacheKey in downloadedKeys }) },
-        vm::isAvailableOffline, vm::setSort,
+        vm::isAvailableOffline, vm::setSort, listState = listState,
         onBack = onBack, onSearch = onSearch, onManageTracks = { vm.clearPlaylistError(); tools = true }, isPlaying = player.isPlaying, downloaded = { it.cacheKey in downloadedKeys },
         onBatch = { tracks, action ->
             if (canInteract()) when (action) {
@@ -62,7 +63,7 @@ fun PlaylistScreen(vm: AppViewModel, onBack: () -> Unit, onSearch: () -> Unit, o
         },
     ) { track, action ->
         if (canInteract()) when (action) {
-            TrackAction.PLAY -> if (player.track?.cacheKey == track.cacheKey) onOpenPlayer() else vm.play(state.filtered, track, sourceListId = state.selected?.id)
+            TrackAction.PLAY -> if (player.key == track.cacheKey) onOpenPlayer() else vm.play(state.filtered, track, sourceListId = state.selected?.id)
             TrackAction.FAVORITE -> vm.toggleFavorite(track)
             TrackAction.ADD -> vm.startAddToPlaylist(track)
             TrackAction.MOVE -> vm.startMoveToPlaylist(listOf(track))
@@ -107,6 +108,7 @@ fun LibraryContent(
     onManageTracks: () -> Unit = {},
     downloaded: (Track) -> Boolean = { false },
     isPlaying: Boolean = false,
+    listState: LazyListState = rememberLazyListState(),
     onAction: (Track, TrackAction) -> Unit,
 ) {
     var menuTrack by remember { mutableStateOf<Track?>(null) }
@@ -116,7 +118,6 @@ fun LibraryContent(
     var sortMenu by remember { mutableStateOf(false) }
     var batchRemove by remember { mutableStateOf(false) }
     val hapticView = LocalView.current
-    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val scope = rememberCoroutineScope()
     val motion = rememberMotionEnabled()
     val pinned by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
@@ -311,7 +312,7 @@ fun LibraryContent(
                             selectedKeys = if (it) selectedKeys + track.cacheKey else selectedKeys - track.cacheKey
                         })
                     }
-                    Artwork(artwork(track), Modifier.size(48.dp), seed = track.album.ifBlank { track.title }, radius = 10.dp)
+                    Artwork(artwork(track), Modifier.size(48.dp), seed = track.cacheKey, radius = 10.dp)
                     Column(Modifier.weight(1f)) {
                         Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)

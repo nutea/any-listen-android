@@ -55,16 +55,16 @@ fun DownloadsScreen(vm: AppViewModel, onOpenPlayer: () -> Unit) {
     val player = vm.player.collectAsState()
     val currentKey by remember(player) { derivedStateOf { player.value.track?.cacheKey } }
     val playing by remember(player) { derivedStateOf { player.value.isPlaying } }
-    val downloaded by vm.downloadedAssets.collectAsState()
-    val cached by vm.cachedAssets.collectAsState()
+    val inventory by vm.inventory.collectAsState()
     val storage by vm.storage.collectAsState()
     LaunchedEffect(Unit) {
         vm.resumeDownloads()
         vm.refreshLocal()
     }
+    val items = inventory ?: return
     DownloadsContent(
-        downloaded = downloaded,
-        cached = cached,
+        downloaded = items.downloaded,
+        cached = items.cached,
         tasks = remember(records) { LocalInventory.tasks(records) },
         storage = storage,
         artwork = { vm.artworkUrl(it.track) },
@@ -436,7 +436,7 @@ private fun LocalAssetRow(
         onClick = { if (selecting) onToggle() else if (item.completeness.audioReady) onPlay() else onMore() },
         onLongClick = onLongClick,
     ) {
-        Artwork(cover, Modifier.size(48.dp), seed = item.album.ifBlank { item.title }, radius = 10.dp)
+        Artwork(cover, Modifier.size(48.dp), seed = item.cacheKey, radius = 10.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,

@@ -113,7 +113,7 @@ fun PlayerContent(
     val track = state.track
     // The resolved content identity (not a URL) owns image and palette continuity.
     val cover = artwork(track)
-    val image = rememberArtwork(cover)
+    val image = rememberArtwork(cover, owner = track?.cacheKey)
     var artworkFailed by remember(image) { mutableStateOf(false) }
     val dark = style.isDarkPlayer
     val palette = if (dark) rememberPlayerPalette(image) else PlayerPalette.Fallback
@@ -241,7 +241,7 @@ private fun QueueTrackRow(item: Track, cover: String?, current: Boolean, isPlayi
         .background(if (current) colors.primary.copy(alpha = .09f) else Color.Transparent)
         .clickable { onPlay(item) }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Artwork(cover, Modifier.size(44.dp), seed = item.album, radius = 9.dp)
+        Artwork(cover, Modifier.size(44.dp), seed = item.cacheKey, radius = 9.dp)
         TrackHeading(item.title, item.artist, Modifier.weight(1f).padding(start = 12.dp, end = 4.dp))
         if (current) PlaybackIndicator(isPlaying)
         IconButton(onClick = { onRemove(item) }) {

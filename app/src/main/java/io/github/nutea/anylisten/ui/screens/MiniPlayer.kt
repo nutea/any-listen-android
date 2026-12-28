@@ -51,7 +51,7 @@ fun MiniPlayerContent(
             Row(Modifier.padding(start = 9.dp, end = 5.dp, top = 6.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Artwork(artwork, Modifier.size(44.dp).graphicsLayer { scaleX = raised; scaleY = raised },
-                    seed = track.album, radius = 11.dp)
+                    seed = track.cacheKey, radius = 11.dp)
                 TrackHeading(track.title, track.artist, Modifier.weight(1f).padding(start = 11.dp, end = 4.dp))
                 IconButton(onClick = { view.tickHaptic(); onToggle() }) { PlaybackToggleGlyph(state) }
                 IconButton(onClick = { view.tickHaptic(); onNext() }) {

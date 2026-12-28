@@ -18,6 +18,7 @@ import io.github.nutea.anylisten.core.model.MusicCatalog
 import io.github.nutea.anylisten.ui.screens.CatalogIndexContent
 import io.github.nutea.anylisten.ui.screens.CatalogDetailContent
 import io.github.nutea.anylisten.ui.screens.downloadedTrackKeys
+import io.github.nutea.anylisten.ui.screens.listPlayback
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -32,6 +33,8 @@ import io.github.nutea.anylisten.core.data.AppContainer
 import io.github.nutea.anylisten.ui.screens.ConnectScreen
 import io.github.nutea.anylisten.ui.screens.DownloadsScreen
 import io.github.nutea.anylisten.ui.screens.PlaylistScreen
+import io.github.nutea.anylisten.ui.screens.PlaylistPositions
+import androidx.compose.runtime.remember
 import io.github.nutea.anylisten.ui.screens.LibrarySearchScreen
 import io.github.nutea.anylisten.ui.screens.LibraryScreen
 import io.github.nutea.anylisten.ui.screens.QueueBottomSheet
@@ -62,6 +65,7 @@ fun AnyListenRoot(
     io.github.nutea.anylisten.ui.screens.LibraryDialogs(vm)
     RequestNotificationPermission()
     val nav = rememberNavController()
+    val playlistPositions = remember(nav) { PlaylistPositions() }
     LaunchedEffect(openPlayerRequest) {
         if (openPlayerRequest > 0) nav.navigate("player") { launchSingleTop = true }
     }
@@ -70,22 +74,22 @@ fun AnyListenRoot(
     val playerStyle by vm.playerStyle.collectAsState()
     val immersivePlayer = route == "player" && playerStyle.isDarkPlayer
     SystemBarAppearance(immersivePlayer)
-    val player by vm.player.collectAsState()
+    val player = listPlayback(vm)
     val library by vm.library.collectAsState()
     val requestedSheet by vm.playerSheet.collectAsState()
-    val catalog by vm.catalog.collectAsState()
+    val catalogState by vm.catalog.collectAsState()
     val downloadedKeys = downloadedTrackKeys(vm)
     val motion = rememberMotionEnabled()
     val hapticView = LocalView.current
     if (requestedSheet == "queue" && route != "player") {
-        QueueBottomSheet(player, vm::artworkUrl, vm::playQueueItem, vm::removeQueueItem, vm::consumePlayerSheet, vm::moveQueueItem)
+        QueueBottomSheet(vm.player.collectAsState().value, vm::artworkUrl, vm::playQueueItem, vm::removeQueueItem, vm::consumePlayerSheet, vm::moveQueueItem)
     }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
             bottomBar = {
-                if (route != "player" && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) == 0) {
-                    LibraryBottomBar(route, player.track != null, nav::selectMainTab) {
+                LibraryBarSlot(playerVisible = route == "player") {
+                    LibraryBottomBar(route, player.key != null, nav::selectMainTab) {
                         MiniPlayer(vm, {
                             hapticView.confirmHaptic()
                             nav.navigate("player") { launchSingleTop = true }
@@ -100,6 +104,7 @@ fun AnyListenRoot(
             CompositionLocalProvider(LocalLibraryPadding provides padding) {
                 LibraryNavHost(nav, Modifier.fillMaxSize()) {
                     libraryPage("library") { entry ->
+                        if (!library.loaded) return@libraryPage
                         LibraryScreen(vm, { playlist ->
                             if (nav.acceptsInput(entry)) {
                                 vm.openPlaylist(playlist)
@@ -111,6 +116,8 @@ fun AnyListenRoot(
                             onSmartLibrary = { if (nav.acceptsInput(entry)) nav.navigate("smart") })
                     }
                     libraryPage("playlist/{playlistId}") { entry ->
+                        // An initial empty Room placeholder is not a deleted playlist.
+                        if (!library.loaded) return@libraryPage
                         val id = entry.arguments?.getString("playlistId")
                         LaunchedEffect(id, library.snapshot.playlists, backStack?.id) {
                             if (nav.currentBackStackEntry?.id != entry.id) return@LaunchedEffect
@@ -118,18 +125,20 @@ fun AnyListenRoot(
                             if (playlist != null) vm.openPlaylist(playlist)
                             else nav.popBackStack()
                         }
-                        if (library.selected?.id == id) {
+                        if (id != null && library.selected?.id == id) {
                             androidx.compose.runtime.key(id) {
                                 PlaylistScreen(vm,
                                     { if (nav.acceptsInput(entry)) nav.popBackStack() },
-                                    { if (nav.acceptsInput(entry)) id?.let { nav.navigate(librarySearchRoute(it)) } },
+                                    { if (nav.acceptsInput(entry)) nav.navigate(librarySearchRoute(id)) },
                                     { if (nav.acceptsInput(entry)) nav.navigate("player") },
+                                    listState = playlistPositions.stateFor(id, library.filtered),
                                     canInteract = { nav.acceptsInput(entry) })
                             }
                         }
                     }
                     listOf("smart", "search", PLAYLIST_SEARCH_ROUTE).forEach { destination ->
                         libraryPage(destination) { entry ->
+                            if (!library.loaded) return@libraryPage
                             LibrarySearchScreen(
                                 vm,
                                 onBack = { if (nav.acceptsInput(entry)) nav.popBackStack() },
@@ -140,20 +149,21 @@ fun AnyListenRoot(
                         }
                     }
                     libraryPage("catalog/{kind}") { entry ->
-                        CatalogIndexContent(catalog, entry.arguments?.getString("kind") == "artists", vm::artworkUrl,
+                        CatalogIndexContent(catalogState ?: return@libraryPage, entry.arguments?.getString("kind") == "artists", vm::artworkUrl,
                             onBack = { if (nav.acceptsInput(entry)) nav.popBackStack() },
                             onArtist = { if (nav.acceptsInput(entry)) nav.navigate(artistRoute(it)) },
                             onAlbum = { if (nav.acceptsInput(entry)) nav.navigate(albumRoute(it)) })
                     }
                     listOf("artist/{server}/{name}", "album/{server}/{artist}/{name}").forEach { destination ->
                         libraryPage(destination) { entry ->
+                            val catalog = catalogState ?: return@libraryPage
                             val server = entry.arguments?.getString("server").orEmpty()
                             val name = entry.arguments?.getString("name").orEmpty()
                             val isArtist = destination.startsWith("artist/")
                             CatalogDetailContent(
                                 artist = if (isArtist) catalog.artist(MusicCatalog.ArtistKey(server, name)) else null,
                                 album = if (!isArtist) catalog.album(MusicCatalog.AlbumKey(server, entry.arguments?.getString("artist").orEmpty().trim(), name)) else null,
-                                artwork = vm::artworkUrl, currentKey = player.track?.cacheKey, isPlaying = player.isPlaying,
+                                artwork = vm::artworkUrl, currentKey = player.key, isPlaying = player.isPlaying,
                                 artistPage = isArtist, error = library.error,
                                 offline = library.snapshot.offline, downloaded = { it.cacheKey in downloadedKeys }, availableOffline = vm::isAvailableOffline,
                                 onBack = { if (nav.acceptsInput(entry)) nav.popBackStack() },

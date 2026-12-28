@@ -15,6 +15,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavBackStackEntry
@@ -55,6 +56,22 @@ fun LibraryNavHost(nav: NavHostController, modifier: Modifier = Modifier,
 
 // The player owns its safe area. Other destinations keep their page insets while it slides over them.
 internal val LocalLibraryPadding = compositionLocalOf<PaddingValues> { PaddingValues(0.dp) }
+
+// Removing the bar during the player's slide enlarges the outgoing list. At the
+// bottom that clamps the saved scroll offset before Navigation can save it.
+// Measure its real size (including insets), but don't draw or hit-test it under
+// the player or IME. imePadding consumes only the remaining keyboard height.
+@Composable
+internal fun LibraryBarSlot(playerVisible: Boolean, content: @Composable () -> Unit) {
+    val ime = WindowInsets.ime
+    Box(Modifier.layout { measurable, constraints ->
+        val bar = measurable.measure(constraints)
+        val visible = !playerVisible && ime.getBottom(this) == 0
+        layout(bar.width, bar.height) {
+            if (visible) bar.placeRelative(0, 0)
+        }
+    }) { content() }
+}
 
 fun NavGraphBuilder.libraryPage(route: String, content: @Composable (NavBackStackEntry) -> Unit) {
     composable(route) { entry ->

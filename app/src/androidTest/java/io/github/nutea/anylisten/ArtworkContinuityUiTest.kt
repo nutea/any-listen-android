@@ -78,6 +78,91 @@ class ArtworkContinuityUiTest {
         else compose.waitUntil(5000) { !blue(tag) }
     }
 
+    @Test fun returningRowHasItsCachedCoverOnTheFirstComposition() = fixture { directory ->
+        val file = File(directory, "row.png").apply { picture(this, Color.BLUE) }
+        val visible = mutableStateOf(true)
+        val frames = java.util.concurrent.CopyOnWriteArrayList<Any?>()
+        compose.setContent { AnyListenTheme {
+            if (visible.value) {
+                val image = rememberArtwork(uri(file))
+                SideEffect { frames.add(image) }
+                ArtworkImage(image, Modifier.size(64.dp).testTag("row"))
+            }
+        } }
+        compose.waitUntil(5000) { blue("row") }
+        compose.runOnIdle { visible.value = false }
+        compose.onNodeWithTag("row").assertDoesNotExist()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { frames.clear(); visible.value = true }
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue("A cached row must be blue on its first frame", blue("row"))
+        } finally { compose.mainClock.autoAdvance = true }
+        assertTrue("A warm row must never paint the default image", frames.isNotEmpty() && null !in frames)
+    }
+
+    @Test fun warmPlayerAndAlbumColorsDoNotRestartFromTheFallback() = fixture { directory ->
+        val file = File(directory, "palette.png").apply { picture(this, Color.BLUE) }
+        val visible = mutableStateOf(true)
+        val colors = java.util.concurrent.CopyOnWriteArrayList<Pair<PlayerPalette, androidx.compose.ui.graphics.Color>>()
+        val expected = samplePlayerPalette(file) to CoverAccent.wash(file, false)
+        compose.setContent { AnyListenTheme {
+            if (visible.value) {
+                val image = rememberArtwork(uri(file))
+                val palette = rememberPlayerPalette(image)
+                val wash = rememberCoverAccent(image, false)
+                SideEffect { colors.add(palette to wash) }
+            }
+        } }
+        compose.waitUntil(5000) { colors.lastOrNull() == expected }
+        compose.runOnIdle { visible.value = false }
+        compose.waitForIdle()
+        compose.runOnIdle { colors.clear(); visible.value = true }
+        compose.waitUntil(5000) { colors.lastOrNull() == expected }
+        assertEquals(listOf(expected), colors.distinct())
+    }
+
+    @Test fun switchingBackToAnAlreadyDecodedTrackUsesItsCoverImmediately() = fixture { directory ->
+        val first = File(directory, "first.png").apply { picture(this, Color.BLUE) }
+        val second = File(directory, "second.png").apply { picture(this, Color.RED) }
+        val showFirst = mutableStateOf(true)
+        val state = PlayerUiState(track = track)
+        val other = state.copy(track = track.copy(identity = TrackIdentity("fixture", "second")))
+        compose.setContent { AnyListenTheme {
+            val selected = showFirst.value
+            PlayerContent(if (selected) state else other, { uri(if (selected) first else second) },
+                false, false, actions, style = PlayerStyle.IMMERSIVE)
+        } }
+        val tag = "immersive_artwork"
+        compose.waitUntil(5000) { blue(tag) }
+        compose.runOnIdle { showFirst.value = false }
+        compose.waitUntil(5000) { Color.red(pixel(tag)) > 180 }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { showFirst.value = true }
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue("The preceding track should not flash in a warm player", blue(tag))
+        } finally { compose.mainClock.autoAdvance = true }
+    }
+
+    @Test fun failedNewSongCannotKeepThePreviousSongsCover() = fixture { directory ->
+        val first = File(directory, "first.png").apply { picture(this, Color.BLUE) }
+        val missing = File(directory, "unavailable.png")
+        val current = mutableStateOf(track)
+        compose.setContent { AnyListenTheme {
+            PlayerContent(PlayerUiState(track = current.value), { uri(if (it == track) first else missing) },
+                false, false, actions, style = PlayerStyle.IMMERSIVE)
+        } }
+        val tag = "immersive_artwork"
+        compose.waitUntil(5000) { blue(tag) }
+        compose.runOnIdle { current.value = track.copy(identity = TrackIdentity("fixture", "missing-url")) }
+        compose.waitUntil(1800) { !blue(tag) }
+        picture(missing, Color.RED)
+        compose.waitUntil(7000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() && Color.red(pixel(tag)) > 180
+        }
+    }
+
     @Test fun sharedCoverUsedByMiniPlayerListsAndDetailsRetainsDecodedImageWhileResolving() = fixture { directory ->
         val original = File(directory, "original.png").apply { picture(this, Color.BLUE) }
         val delayed = File(directory, "delayed.png")

@@ -23,6 +23,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.first
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,12 +43,13 @@ import io.github.nutea.anylisten.ui.AppViewModel
 @Composable
 fun LibrarySearchScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlayer: () -> Unit, playlistId: String? = null, focusInput: Boolean = false) {
     val state by vm.library.collectAsState()
-    val player by vm.player.collectAsState()
-    val downloadedKeys = downloadedTrackKeys(vm)
+    val player = listPlayback(vm)
+    val inventory by vm.inventory.collectAsState()
+    val downloadedKeys = inventory?.verifiedKeys
     val history by vm.searchHistory.collectAsState()
     val stats by vm.listeningStats.collectAsState()
-    LibrarySearchContent(state.snapshot, player.track?.cacheKey, vm::artworkUrl, vm::isFavorite, vm::isAvailableOffline, onBack,
-        { tracks, track -> if (track.cacheKey == player.track?.cacheKey) onOpenPlayer() else vm.play(tracks, track) }, downloaded = { it.cacheKey in downloadedKeys }, isPlaying = player.isPlaying,
+    LibrarySearchContent(state.snapshot, player.key, vm::artworkUrl, vm::isFavorite, vm::isAvailableOffline, onBack,
+        { tracks, track -> if (track.cacheKey == player.key) onOpenPlayer() else vm.play(tracks, track) }, downloaded = { it.cacheKey in downloadedKeys.orEmpty() }, isPlaying = player.isPlaying,
         history = history, stats = stats, downloadedKeys = downloadedKeys, rememberSearch = vm::rememberSearch,
         clearHistory = vm::clearSearchHistory, playlistId = playlistId, focusInput = focusInput) { track, action ->
         when(action) {
@@ -64,7 +67,7 @@ fun LibrarySearchScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlayer: () -
 fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork: (Track?) -> String?,
     favorite: (Track) -> Boolean, offlineReady: (Track) -> Boolean, onBack: () -> Unit,
     onPlay: (List<Track>, Track) -> Unit, downloaded: (Track) -> Boolean = { false }, isPlaying: Boolean = false,
-    history: List<String> = emptyList(), stats: List<ListeningStat> = emptyList(), downloadedKeys: Set<String> = emptySet(),
+    history: List<String> = emptyList(), stats: List<ListeningStat>? = emptyList(), downloadedKeys: Set<String>? = emptySet(),
     rememberSearch: (String) -> Unit = {}, clearHistory: () -> Unit = {}, playlistId: String? = null,
     focusInput: Boolean = false, onAction: (Track, TrackAction) -> Unit) {
     val scopePlaylist = snapshot.playlists.firstOrNull { it.id == playlistId }
@@ -82,42 +85,47 @@ fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork
         derivedStateOf { query.isBlank() && smart == SmartLibrary.ALL && !onlyDownloaded }
     }
     val filters by remember(playlistId) { derivedStateOf { SearchFilters(query, smart, randomSeed, onlyDownloaded) } }
-    // Reset immediately when the source changes, before indexing on the worker thread.
-    val source = remember(playlistId, snapshot) { Any() }
-    val index by key(source) {
-        produceState<LibrarySearch.Index?>(null) {
-            value = withContext(Dispatchers.Default) { LibrarySearch.index(snapshot, playlistId) }
+    // The index follows the ordered songs in this scope. Connection changes,
+    // timestamps and edits to other playlists leave it intact.
+    val source = remember(playlistId, snapshot) {
+        snapshot.playlists.filter { playlistId == null || it.id == playlistId }
+            .map { it.id to snapshot.tracksByPlaylist[it.id].orEmpty() }
+    }
+    val page = viewModel<SearchPage>(key = playlistId?.let { "search:playlist:$it" } ?: "search:all") { SearchPage() }
+    val index = remember(source, page.index) { page.index?.takeIf { it.source == source }?.index }
+    LaunchedEffect(page, source) {
+        if (scopeUnavailable) {
+            page.index = null
+            page.batch = null
+            page.listening = null
+            menuTrack = null
+        } else if (index == null) {
+            val previous = page.index?.index
+            page.index = withContext(Dispatchers.Default) {
+                IndexedSongs(source, LibrarySearch.index(snapshot, playlistId, previous))
+            }
         }
     }
-    // A change of filters can never leave an old song actionable under a new scope or query.
     val downloadsFilter = if (onlyDownloaded) downloadedKeys else null
-    val batch by key(source) {
-        produceState<SearchBatch?>(null, index, filters, stats, downloadsFilter) {
-            val search = index ?: return@produceState
-            if (browsing || scopeUnavailable) {
-                value = null
-                return@produceState
-            }
-            val request = filters
-            value = withContext(Dispatchers.Default) {
-                val base = if (request.query.isBlank()) search.all else search.find(request.query)
-                val eligible = if (downloadsFilter != null) base.filter { it.track.cacheKey in downloadsFilter } else base
-                val selected = SmartTracks.select(eligible.map { it.track }, stats, request.mode,
-                    System.currentTimeMillis(), request.seed)
-                val hits = base.associateBy { it.track.cacheKey }
-                SearchBatch(request, downloadsFilter, selected.mapNotNull { hits[it.cacheKey] })
-            }
+    val ranking = if (smart == SmartLibrary.FREQUENT || smart == SmartLibrary.REDISCOVER) stats else emptyList()
+    // On process restoration an unfinished disk scan is different from an
+    // empty download library. Wait before committing a filtered result.
+    val request = if (browsing || index == null || scopeUnavailable || ranking == null ||
+        (onlyDownloaded && downloadsFilter == null)) null
+        else SearchRequest(index, filters, downloadsFilter, ranking)
+    // Keep the previous rows measured during a same-filter refresh. A new query
+    // or scope never inherits them, and only a finished batch can start playback.
+    val batch = page.batch?.takeIf { !scopeUnavailable && it.request.filters == filters }
+    val matches = batch?.songs
+    val ready = batch != null && batch.request == request
+    LaunchedEffect(page, request) {
+        if (request != null && !ready) {
+            page.batch = withContext(Dispatchers.Default) { request.evaluate() }
         }
     }
-    val currentDownloads by rememberUpdatedState(downloadsFilter)
-    val matches by remember(source) {
-        derivedStateOf { batch?.takeIf { it.filters == filters && it.downloads == currentDownloads }?.songs }
-    }
-    val listening by key(source) {
-        produceState<ListeningOverview?>(null, index, stats) {
-            val search = index ?: return@produceState
-            value = withContext(Dispatchers.Default) { listeningOverview(search, stats) }
-        }
+    val listening = page.listening
+    LaunchedEffect(page, index, stats) {
+        if (index != null && stats != null) page.listening = withContext(Dispatchers.Default) { listeningOverview(index, stats) }
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val view = LocalView.current
@@ -132,6 +140,7 @@ fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork
         if (scroll.canScrollBackward) scroll.requestScrollToItem(0)
     }
     fun changeQuery(text: String) {
+        if (query == text) return
         query = text
         if (scroll.canScrollBackward) scroll.requestScrollToItem(0)
     }
@@ -284,13 +293,13 @@ fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork
                     val current = currentKey == track.cacheKey
                     val origins = hit.playlistIds.mapNotNull { id -> snapshot.playlists.firstOrNull { it.id == id } }
                         .map { playlistName(it) }.joinToString(" · ")
-                    Row(Modifier.fillMaxWidth().clickable {
+                    Row(Modifier.fillMaxWidth().clickable(enabled = ready) {
                         rememberSearch(query)
                         keyboard?.hide()
                         onPlay(results.map { it.track }, track)
                     }.padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Artwork(artwork(track), Modifier.size(52.dp), track.album.ifBlank { track.title }, 10.dp)
+                        Artwork(artwork(track), Modifier.size(52.dp), track.cacheKey, 10.dp)
                         Column(Modifier.weight(1f)) {
                             Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = if (current) colors.primary else colors.onSurface)
@@ -301,7 +310,8 @@ fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork
                                 overflow = TextOverflow.Ellipsis, color = colors.primary)
                         }
                         if (current) PlaybackIndicator(isPlaying)
-                        IconButton(onClick = { keyboard?.hide(); menuTrack = track }) {
+                        IconButton(enabled = ready, onClick = { keyboard?.hide(); menuTrack = track },
+                            colors = IconButtonDefaults.iconButtonColors(disabledContentColor = LocalContentColor.current)) {
                             Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.track_options, track.title))
                         }
                     }
@@ -319,7 +329,34 @@ fun LibrarySearchContent(snapshot: LibrarySnapshot, currentKey: String?, artwork
 
 private data class SearchFilters(val query: String, val mode: SmartLibrary, val seed: Int, val onlyDownloaded: Boolean)
 
-private data class SearchBatch(val filters: SearchFilters, val downloads: Set<String>?, val songs: List<LibrarySearchHit>)
+// Owned by the navigation entry. Returning from the player can render the
+// current batch on frame one without saving thousands of songs to the Bundle.
+private class SearchPage : ViewModel() {
+    var index by mutableStateOf<IndexedSongs?>(null)
+    var batch by mutableStateOf<SearchBatch?>(null)
+    var listening by mutableStateOf<ListeningOverview?>(null)
+}
+
+private class IndexedSongs(val source: List<Pair<String, List<Track>>>, val index: LibrarySearch.Index)
+
+private data class SearchRequest(
+    val index: LibrarySearch.Index,
+    val filters: SearchFilters,
+    val downloads: Set<String>?,
+    val ranking: List<ListeningStat>,
+) {
+    fun evaluate(): SearchBatch {
+        val base = if (filters.query.isBlank()) index.all else index.find(filters.query)
+        val eligible = if (downloads == null) base else base.filter { it.track.cacheKey in downloads }
+        if (filters.mode == SmartLibrary.ALL) return SearchBatch(this, eligible)
+        val selected = SmartTracks.select(eligible.map { it.track }, ranking, filters.mode,
+            System.currentTimeMillis(), filters.seed)
+        val hits = eligible.associateBy { it.track.cacheKey }
+        return SearchBatch(this, selected.mapNotNull { hits[it.cacheKey] })
+    }
+}
+
+private data class SearchBatch(val request: SearchRequest, val songs: List<LibrarySearchHit>)
 
 private data class ListeningOverview(val plays: Long = 0L, val minutes: Long = 0L, val covers: List<Track> = emptyList())
 

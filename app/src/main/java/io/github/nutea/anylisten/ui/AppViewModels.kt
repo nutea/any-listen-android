@@ -62,6 +62,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.stateIn
 import io.github.nutea.anylisten.core.model.PlayerStyle
 import io.github.nutea.anylisten.core.model.SleepTimerState
@@ -101,6 +104,13 @@ data class LibraryUiState(
     val status: String? = null,
     val sort: TrackSortField = TrackSortField.TITLE,
     val sortAscending: Boolean = true,
+    val loaded: Boolean = false,
+)
+
+internal data class LocalInventoryUiState(
+    val downloaded: List<LocalAssetItem>,
+    val cached: List<LocalAssetItem>,
+    val verifiedKeys: Set<String>,
 )
 
 data class PlayerUiState(
@@ -138,7 +148,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         io.github.nutea.anylisten.core.model.AudioEffectsSettings())
     val effectsState = PlaybackService.audioEffects
     val searchHistory = container.settings.searchHistory.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
-    val listeningStats = container.listening.stats.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000), emptyList())
+    val listeningStats = container.listening.stats.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000), null)
     fun rememberSearch(query: String) { safeLaunch { container.settings.rememberSearch(query) } }
     fun clearSearchHistory() { safeLaunch { container.settings.clearSearchHistory() } }
     fun setAudioEffects(value: io.github.nutea.anylisten.core.model.AudioEffectsSettings) { safeLaunch { container.settings.setAudioEffects(value) } }
@@ -171,19 +181,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val connect: StateFlow<ConnectUiState> = _connect.asStateFlow()
     private val _library = MutableStateFlow(LibraryUiState())
     val library: StateFlow<LibraryUiState> = _library.asStateFlow()
-    val catalog = library.map { it.snapshot }.distinctUntilChanged()
+    val catalog = library.filter { it.loaded }.map { it.snapshot }
+        .distinctUntilChanged { old, new -> old.tracksByPlaylist == new.tracksByPlaylist }
         .map { snapshot -> kotlinx.coroutines.withContext(Dispatchers.Default) {
             io.github.nutea.anylisten.core.model.MusicCatalog.build(snapshot)
         } }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000),
-            io.github.nutea.anylisten.core.model.MusicCatalog.Index(emptyList(), emptyList()))
+            null)
     private val _player = MutableStateFlow(PlayerUiState())
     val player: StateFlow<PlayerUiState> = _player.asStateFlow()
     private val _downloads = MutableStateFlow<List<DownloadRecord>>(emptyList())
     val downloads: StateFlow<List<DownloadRecord>> = _downloads.asStateFlow()
-    private val _downloadedAssets = MutableStateFlow<List<LocalAssetItem>>(emptyList())
-    val downloadedAssets: StateFlow<List<LocalAssetItem>> = _downloadedAssets.asStateFlow()
-    private val _cachedAssets = MutableStateFlow<List<LocalAssetItem>>(emptyList())
-    val cachedAssets: StateFlow<List<LocalAssetItem>> = _cachedAssets.asStateFlow()
+    @Volatile private var downloadsLoaded = false
+    private val inventoryLock = Mutex()
+    private val _inventory = MutableStateFlow<LocalInventoryUiState?>(null)
+    internal val inventory = _inventory.asStateFlow()
     private val _storage = MutableStateFlow(StorageSummary(0, 0, 0))
     val storage: StateFlow<StorageSummary> = _storage.asStateFlow()
     private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
@@ -230,6 +241,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         ?: snap.playlists.firstOrNull()
                     state.copy(
                         snapshot = snap,
+                        loaded = true,
                         selected = selected,
                         filtered = filter(snap, selected, state.query, state.sort, state.sortAscending),
                     )
@@ -245,11 +257,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         safeLaunch {
-            combine(container.downloads.observe(), container.library.observeLibrary()) { records, snap ->
-                records to snap
-            }.collect { (records, snap) ->
+            combine(container.downloads.observe(), library.filter { it.loaded }.map { it.snapshot.tracksByPlaylist }
+                .distinctUntilChanged()) { records, _ -> records }.collect { records ->
                 _downloads.value = records
-                rebuildLocalInventory(records, snap)
+                downloadsLoaded = true
+                rebuildLocalInventory()
             }
         }
         safeLaunch {
@@ -258,7 +270,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val covers = withContext(Dispatchers.IO) {
                     candidates.distinctBy { it.cacheKey }.associate { it.cacheKey to container.offlineAssets.savedCoverUrl(it.cacheKey) }
                 }
-                fun updatedCover(track: Track): Track = covers[track.cacheKey]?.let { track.copy(coverUrl = it) } ?: track
+                fun updatedCover(track: Track): Track = covers[track.cacheKey]?.takeIf { it != track.coverUrl }
+                    ?.let { track.copy(coverUrl = it) } ?: track
+                val before = _library.value.snapshot.tracksByPlaylist
                 _library.update { state -> state.copy(
                     snapshot = state.snapshot.copy(tracksByPlaylist = state.snapshot.tracksByPlaylist.mapValues { (_, tracks) -> tracks.map(::updatedCover) }),
                     filtered = state.filtered.map(::updatedCover),
@@ -270,7 +284,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     lyrics = if (state.track?.cacheKey == track?.cacheKey) lyrics else state.lyrics,
                     availableOffline = state.track?.let { isAvailableOffline(it) } == true,
                 ) }
-                rebuildLocalInventory(_downloads.value, _library.value.snapshot)
+                // Changed library tracks already trigger the combined collector.
+                if (before === _library.value.snapshot.tracksByPlaylist) rebuildLocalInventory()
             }
         }
         safeLaunch {
@@ -796,7 +811,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun batchLocal(tab: Int, keys: List<String>, action: LocalBatchAction) = safeLaunch {
         val keySet = keys.toSet()
-        val assets = (if (tab == 0) _downloadedAssets.value else _cachedAssets.value).filter { it.cacheKey in keySet }
+        val inventory = _inventory.value ?: return@safeLaunch
+        val assets = (if (tab == 0) inventory.downloaded else inventory.cached).filter { it.cacheKey in keySet }
         val tracks = assets.filter { it.completeness.audioReady }.map { it.track }
         when (action) {
             LocalBatchAction.PLAY -> if (tracks.isNotEmpty()) play(tracks)
@@ -819,13 +835,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteDownload(cacheKey: String) = safeLaunch {
         container.downloads.deleteLocal(cacheKey)
         refreshStorage()
-        rebuildLocalInventory(_downloads.value, _library.value.snapshot)
     }
 
     fun deleteCache(cacheKey: String) = safeLaunch {
         container.offlineAssets.clearTrack(cacheKey)
         refreshStorage()
-        rebuildLocalInventory(_downloads.value, _library.value.snapshot)
     }
 
     fun resumeDownloads() = safeLaunch { container.downloads.resumePaused(); container.refreshCachedResources() }
@@ -881,7 +895,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             container.cacheDir.mkdirs()
             File(applicationContext.cacheDir, "exoplayer").deleteRecursively()
             refreshStorage()
-            rebuildLocalInventory(_downloads.value, _library.value.snapshot)
             _library.update { it.copy(status = applicationContext.getString(R.string.cache_cleared)) }
         }
     }
@@ -1169,33 +1182,39 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun refreshStorage() {
         _storage.value = container.downloads.storage()
-        rebuildLocalInventory(_downloads.value, _library.value.snapshot)
+        rebuildLocalInventory()
     }
 
     fun refreshLocal() {
-        safeLaunch { rebuildLocalInventory(_downloads.value, _library.value.snapshot) }
+        safeLaunch { rebuildLocalInventory() }
     }
 
-    private suspend fun rebuildLocalInventory(records: List<DownloadRecord>, snap: LibrarySnapshot) {
-        val libraryTracks = snap.tracksByPlaylist.values.flatten().associateBy { it.cacheKey }
-        val completedKeys = records.filter { it.status == DownloadStatus.COMPLETED }.map { it.cacheKey }.toSet()
-        val inventory = withContext(Dispatchers.IO) {
-            val catalog = container.offlineAssets.catalog()
-            LocalInventory.downloaded(
+    // Re-read the current inputs inside the lock. A slower scan started by a
+    // cover update must not replace a newer download or deletion with old rows.
+    private suspend fun rebuildLocalInventory() = inventoryLock.withLock {
+        if (!downloadsLoaded) return@withLock
+        val records = _downloads.value
+        val snap = _library.value.snapshot
+        _inventory.value = withContext(Dispatchers.IO) {
+            val libraryTracks = snap.tracksByPlaylist.values.flatten().associateBy { it.cacheKey }
+            val completed = records.filter { it.status == DownloadStatus.COMPLETED }
+            val verifiedKeys = completed.filter { it.filePath?.let(::File)?.isFile == true }
+                .mapTo(mutableSetOf()) { it.cacheKey }
+            val downloaded = LocalInventory.downloaded(
                 records = records,
                 inspect = { container.offlineAssets.inspect(it) },
-                fileReady = { record -> record.filePath?.let(::File)?.isFile == true },
+                fileReady = { it.cacheKey in verifiedKeys },
                 libraryTracks = libraryTracks,
-            ) to LocalInventory.cached(
-                catalog = catalog,
+            )
+            val cached = LocalInventory.cached(
+                catalog = container.offlineAssets.catalog(),
                 inspect = { container.offlineAssets.inspect(it) },
-                completedDownloadKeys = completedKeys,
+                completedDownloadKeys = completed.mapTo(mutableSetOf()) { it.cacheKey },
                 libraryTracks = libraryTracks,
                 audioBytes = { container.offlineAssets.audioFile(it)?.length() ?: 0L },
             )
+            LocalInventoryUiState(downloaded, cached, verifiedKeys)
         }
-        _downloadedAssets.value = inventory.first
-        _cachedAssets.value = inventory.second
     }
 
     private fun filter(

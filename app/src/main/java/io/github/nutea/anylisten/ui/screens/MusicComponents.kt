@@ -10,15 +10,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.core.net.toUri
 import androidx.core.graphics.get
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import io.github.nutea.anylisten.ui.AppViewModel
-import io.github.nutea.anylisten.core.model.DownloadStatus
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -40,15 +40,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import io.github.nutea.anylisten.core.data.ArtworkStore
 import io.github.nutea.anylisten.R
 import io.github.nutea.anylisten.core.model.Playlist
 import io.github.nutea.anylisten.core.model.Track
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
+import android.util.LruCache
 
 @Composable
 internal fun Artwork(url: String?, modifier: Modifier = Modifier, seed: String = "", radius: Dp = 8.dp, playlist: Boolean = false) {
-    val storedImage = rememberArtwork(url)
+    val storedImage = rememberArtwork(url, owner = seed)
     ArtworkImage(storedImage, modifier, radius, playlist)
 }
 
@@ -62,40 +64,56 @@ internal fun ArtworkImage(storedImage: Any?, modifier: Modifier = Modifier, radi
     }
 }
 
+private fun ArtworkStore.Image.request(context: android.content.Context, previous: ImageRequest? = null) =
+    ImageRequest.Builder(context).data(file)
+        .placeholderMemoryCacheKey(previous?.memoryCacheKey?.key ?: contentKey)
+        .crossfade(false).memoryCacheKey(contentKey).diskCacheKey(contentKey).build()
+
+// Local to one slot. Keep the last committed request across URL resolution,
+// including a switch to a URL whose file is not readable yet.
+private class ArtworkSlot {
+    var displayed: ImageRequest? = null
+    var resolvedOwner: String? = null
+}
+
 @Composable
-internal fun rememberArtwork(url: String?, store: io.github.nutea.anylisten.core.data.ArtworkStore? = null): Any? {
+internal fun rememberArtwork(url: String?, store: ArtworkStore? = null, owner: String? = null): ImageRequest? {
     val context = LocalContext.current
-    val application = context.applicationContext as ContainerHolder
-    val artwork = store ?: application.container.artwork
-    // Only the revision subscription belongs to a URL. Do not carry the previous URL's
-    // revision into a fresh fetch and cancel/restart it when the new flow first emits.
-    val revision by key(url, artwork) { remember(url, artwork) { artwork.updatesFor(url) }.collectAsState(0L) }
-    var storedImage by remember(artwork) { mutableStateOf<Any?>(null) }
-    LaunchedEffect(url, revision) {
-        if (url.isNullOrBlank()) { storedImage = null; return@LaunchedEffect }
+    val artwork = store ?: (context.applicationContext as ContainerHolder).container.artwork
+    // Seed the subscription with the current revision. Starting at zero on every
+    // re-entry would cancel the first load as soon as the flow is collected.
+    val revision by key(url, artwork) {
+        remember { artwork.updatesFor(url) }.collectAsState(remember { artwork.revisionFor(url) })
+    }
+    val slot = remember(artwork) { ArtworkSlot() }
+    var storedImage by remember(slot, url) {
+        val previous = slot.displayed
+        val warm = url?.let(artwork::peekImage)
+        mutableStateOf(when {
+            url.isNullOrBlank() -> null
+            warm != null && warm.contentKey != previous?.memoryCacheKey?.key -> warm.request(context)
+            else -> previous
+        })
+    }
+    SideEffect { slot.displayed = storedImage }
+    LaunchedEffect(artwork, url, revision, owner) {
+        if (url.isNullOrBlank()) return@LaunchedEffect
         var retryDelay = 2_000L
         while (true) {
             try {
-                val (file, contentKey) = withContext(Dispatchers.IO) {
-                    val file = if (url.startsWith("file:")) File(url.toUri().path!!) else artwork.get(url)
-                    val digest = java.security.MessageDigest.getInstance("SHA-256")
-                    file.inputStream().use { input ->
-                        val buffer = ByteArray(16384)
-                        while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
-                    }
-                    file to "artwork:${digest.digest().joinToString("") { "%02x".format(it) }}"
-                }
+                val resolved = artwork.resolveImage(url)
+                slot.resolvedOwner = owner
                 // A notification or a different URL is not itself a new image.
-                val previous = storedImage as? coil.request.ImageRequest
-                if (previous?.memoryCacheKey?.key != contentKey) {
-                    storedImage = coil.request.ImageRequest.Builder(context).data(file)
-                        .placeholderMemoryCacheKey(previous?.memoryCacheKey?.key)
-                        .crossfade(false).memoryCacheKey(contentKey).diskCacheKey(contentKey).build()
+                if (storedImage?.memoryCacheKey?.key != resolved.contentKey) {
+                    storedImage = resolved.request(context, storedImage)
                 }
                 break
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                // Keep a known cover while its URL is being supplemented, but
+                // never leave an unrelated song on screen after a failed switch.
+                if (slot.resolvedOwner != owner) storedImage = null
                 delay(retryDelay)
                 retryDelay = (retryDelay * 2).coerceAtMost(30_000L)
             }
@@ -104,30 +122,42 @@ internal fun rememberArtwork(url: String?, store: io.github.nutea.anylisten.core
     return storedImage
 }
 
+// Keep the sampled colors, not the bitmap. A warm cover should bring its
+// background back on the same frame when a player or album page is recreated.
 @Composable
-internal fun rememberCoverAccent(image: Any?, dark: Boolean): Color {
-    val fallback = MaterialTheme.colorScheme.surface
-    val request = image as? coil.request.ImageRequest
-    // Follow the image being displayed, not a URL which may still be resolving. Equivalent
-    // source/cache URLs retain the same content key and do not reset the background.
-    val accent by produceState(fallback, request?.memoryCacheKey?.key, dark) {
-        if (request == null) {
+internal fun <T : Any> rememberArtworkColor(
+    image: Any?, fallback: T, cache: LruCache<String, T>, variant: String = "", sample: (File) -> T,
+): T {
+    val request = image as? ImageRequest
+    val key = request?.memoryCacheKey?.key?.let { it + variant }
+    val cached = remember(cache, key) { key?.let(cache::get) }
+    val color by produceState(cached ?: fallback, cache, key) {
+        if (request == null || key == null) {
             value = fallback
             return@produceState
         }
-        val sampled = withContext(Dispatchers.IO) {
-            (request.data as? File)?.let { runCatching { CoverAccent.wash(it, dark) }.getOrNull() }
+        val sampled = cached ?: withContext(Dispatchers.IO) {
+            (request.data as? File)?.let { runCatching { sample(it) }.getOrNull() }
         }
-        if (sampled != null) value = sampled
+        if (sampled != null) {
+            if (cached == null) cache.put(key, sampled)
+            value = sampled
+        }
     }
-    return accent
+    return cached ?: color
 }
 
-internal object CoverAccent {
-    private val cache = ConcurrentHashMap<String, FloatArray>()
+private val coverColors = LruCache<String, Color>(128)
 
+@Composable
+internal fun rememberCoverAccent(image: Any?, dark: Boolean): Color =
+    rememberArtworkColor(image, MaterialTheme.colorScheme.surface, coverColors, if (dark) ":dark" else ":light") {
+        CoverAccent.wash(it, dark)
+    }
+
+internal object CoverAccent {
     fun wash(file: File, dark: Boolean): Color {
-        val hsv = cache.getOrPut("${file.absolutePath}:${file.lastModified()}:${file.length()}") { sample(file) }
+        val hsv = sample(file)
         return if (dark) Color.hsv(hsv[0], (hsv[1] * 0.28f).coerceAtMost(0.32f), 0.16f)
         else Color.hsv(hsv[0], (hsv[1] * 0.14f).coerceAtMost(0.18f), 0.94f)
     }
@@ -226,12 +256,17 @@ internal fun TrackHeading(title: String, artist: String, modifier: Modifier = Mo
 /** Completion alone is insufficient when the local file has been removed. */
 @Composable
 internal fun downloadedTrackKeys(vm: AppViewModel): Set<String> {
-    val records by vm.downloads.collectAsState()
-    val keys by produceState<Set<String>>(emptySet(), records) {
-        value = withContext(Dispatchers.IO) {
-            records.filter { it.status == DownloadStatus.COMPLETED && it.filePath?.let(::File)?.isFile == true }
-                .mapTo(mutableSetOf()) { it.cacheKey }
-        }
-    }
-    return keys
+    val inventory = vm.inventory.collectAsState()
+    return remember(inventory) { derivedStateOf { inventory.value?.verifiedKeys.orEmpty() } }.value
+}
+
+internal data class ListPlayback(val key: String?, val isPlaying: Boolean)
+
+/** Song rows do not depend on the playback clock, lyrics or the seek bar. */
+@Composable
+internal fun listPlayback(vm: AppViewModel): ListPlayback {
+    val player = vm.player.collectAsState()
+    return remember(player) {
+        derivedStateOf { ListPlayback(player.value.track?.cacheKey, player.value.isPlaying) }
+    }.value
 }

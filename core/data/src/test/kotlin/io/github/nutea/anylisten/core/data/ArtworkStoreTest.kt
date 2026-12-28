@@ -54,6 +54,32 @@ class ArtworkStoreTest {
         }
     }
 
+    @Test fun warmIdentitiesAreScopedAndReplacedOnlyOnAContentChange() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(picture(android.graphics.Color.RED))
+            server.enqueue(picture(android.graphics.Color.RED))
+            server.enqueue(picture(android.graphics.Color.BLUE))
+            server.start()
+            var online = true
+            val store = ArtworkStore(temp.newFolder(), OkHttpClient(), { online })
+            val url = server.loopbackUrl("/cover")
+            assertNull(store.peekImage(url))
+            val first = store.resolveImage(url)
+            assertSame(first, store.peekImage(url))
+            assertSame(first, store.resolveImage(url))
+            assertNull(ArtworkStore(temp.newFolder(), OkHttpClient()).peekImage(url))
+            store.get(url, force = true)
+            assertSame(first, store.peekImage(url))
+            store.get(url, force = true)
+            assertNull(store.peekImage(url))
+            online = false
+            val updated = store.resolveImage(url)
+            assertNotEquals(first.contentKey, updated.contentKey)
+            assertSame(updated, store.peekImage(url))
+            assertEquals(3, server.requestCount)
+        }
+    }
+
     @Test fun sameUrlSurvivesOfflineRestart() = runTest {
         val directory = temp.newFolder()
         val server = MockWebServer()
